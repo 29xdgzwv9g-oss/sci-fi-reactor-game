@@ -289,6 +289,12 @@ function strategy(powerFn, opts = {}) {
 
 const hover = (th = 58) => (G) => (G.stability > th ? 100 : 50);
 
+// Spend time at maximum power while there is thermal headroom, fall back to a
+// sustainable level once heat climbs. This is the skill expression in a design
+// where max power cannot be held indefinitely.
+const thermalBurst = (burstBelow, cruise) => (G) =>
+  G.heat < burstBelow ? 100 : cruise;
+
 // ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
@@ -323,6 +329,14 @@ table('how much does each system contribute?', [
 table(
   'flat power levels (heat managed, shields on)',
   C.levels.map((lv) => [`hold ${lv}% forever`, avg(strategy(() => lv))])
+);
+
+table(
+  'thermal burst: 100% while heat < X, else cruise at 75%',
+  [50, 55, 60, 65, 70].map((x) => [
+    `burst below heat ${x}`,
+    avg(strategy(thermalBurst(x, 75))),
+  ])
 );
 
 table(

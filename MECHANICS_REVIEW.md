@@ -253,11 +253,21 @@ mouse and touch only.
 
 ## 5. Notes for the Rive port specifically
 
-**Keep the simulation in code; use Rive for presentation and input.** The reactor is a numeric
-integration over continuous state — that belongs in TypeScript, not in a state machine. Rive should own
-every *reactive visual*: core glow and hue, coolant flow speed, shield bubble scale and opacity, warning
-pulses, needle and meter positions, damage overlays, switch press feedback. Drive them from the sim via
-data binding each frame, and let listeners on the switch shapes report input back.
+> **If you are building this yourself inside Rive rather than handing it to an engineer, read
+> [`RIVE_PROTOTYPE_PLAN.md`](RIVE_PROTOTYPE_PLAN.md) instead of this section.** The first
+> recommendation below assumes a developer with a host application, and it is the wrong plan for
+> building the whole thing in the Rive editor. The rest of the section still applies.
+
+**With a host app: keep the simulation in code and use Rive for presentation and input.** The reactor is
+a numeric integration over continuous state — that belongs in TypeScript, not in a hand-built state
+machine. Rive should own every *reactive visual*: core glow and hue, coolant flow speed, shield bubble
+scale and opacity, warning pulses, needle and meter positions, damage overlays, switch press feedback.
+Drive them from the sim via data binding each frame, and let listeners on the switch shapes report input
+back.
+
+**Building entirely in Rive instead:** Rive Scripting (Luau) is generally available and can host the
+whole simulation in one Node script, with no host app at all — see `rive/reactor_sim.luau` for a working,
+tested implementation and the plan document for how to wire it up.
 
 A concrete input surface to build against:
 
