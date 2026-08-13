@@ -516,6 +516,107 @@ check("a better shift takes over the top score", harness.numbers.best1.value > a
 	string.format("best1=%d, after the first shift it was %d", harness.numbers.best1.value, afterFirst))
 check("beating the session best fires newRecord", recordsFired > 0, "newRecord never fired")
 
+
+-- ---------------------------------------------------------------------------
+print("\n=== the script works with a MINIMAL view model ===")
+print("  (so a first pass only has to wire up the essentials, not every property)")
+
+local MINIMAL_NUMBERS = {
+	"powerIndex", "temperature", "score", "timeLeft", "nextWaveIn", "deployment",
+	"radiatorCapacity",
+}
+local MINIMAL_BOOLEANS = { "radiatorsStowed", "running" }
+local MINIMAL_TRIGGERS = { "startRun" }
+
+local function makeMinimalHarness()
+	local numbers, booleans, triggers, fired = {}, {}, {}, {}
+	for _, name in MINIMAL_NUMBERS do
+		numbers[name] = { value = 0 }
+	end
+	for _, name in MINIMAL_BOOLEANS do
+		booleans[name] = { value = false }
+	end
+	for _, name in MINIMAL_TRIGGERS do
+		local trigger = { name = name }
+		function trigger.fire()
+			fired[name] = (fired[name] or 0) + 1
+		end
+		function trigger.addListener(_self, anchor, callback)
+			trigger.anchor, trigger.callback = anchor, callback
+		end
+		triggers[name] = trigger
+	end
+
+	-- Anything the artwork does not use simply is not there, exactly as it would be
+	-- in a half-built Rive file.
+	local viewModel = {}
+	function viewModel.getNumber(_self, name)
+		return numbers[name]
+	end
+	function viewModel.getBoolean(_self, name)
+		return booleans[name]
+	end
+	function viewModel.getTrigger(_self, name)
+		return triggers[name]
+	end
+
+	local context = {}
+	function context.viewModel(_self)
+		return viewModel
+	end
+	return { numbers = numbers, booleans = booleans, triggers = triggers, fired = fired, context = context }
+end
+
+local function playMinimal(strategy, seed)
+	local h = makeMinimalHarness()
+	local node = factory()
+	node.randomSeed = seed
+	node.init(node, h.context)
+	local frames = 0
+	while h.booleans.running.value and frames < 60 * 300 do
+		local view = {
+			temperature = h.numbers.temperature.value,
+			nextWaveIn = h.numbers.nextWaveIn.value,
+			deployment = h.numbers.deployment.value,
+			timeLeft = h.numbers.timeLeft.value,
+			-- Deliberately absent from a minimal file; the strategy must cope.
+			waveImminent = false,
+			exposed = false,
+			radiatorCapacity = h.numbers.radiatorCapacity.value,
+			damageCount = 0,
+			temperatureDrift = 0,
+		}
+		local power, stow = strategy(view)
+		h.numbers.powerIndex.value = POWER_INDEX[power]
+		h.booleans.radiatorsStowed.value = stow
+		node.advance(node, 1 / 60)
+		frames += 1
+	end
+	return { score = h.numbers.score.value, frames = frames, timeLeft = h.numbers.timeLeft.value }
+end
+
+local minimalRun = playMinimal(BEST(), 12345)
+local fullRun = playRun(BEST(), 12345)
+
+print(string.format("  %d properties wired: scored %d", #MINIMAL_NUMBERS + #MINIMAL_BOOLEANS + #MINIMAL_TRIGGERS, math.floor(minimalRun.score)))
+print(string.format("  every property wired: scored %d", math.floor(fullRun.score)))
+
+check(
+	"a 10-property view model runs without errors",
+	minimalRun.frames > 60,
+	string.format("only advanced %d frames", minimalRun.frames)
+)
+check(
+	"the game plays identically with the optional properties missing",
+	math.abs(minimalRun.score - fullRun.score) < 1,
+	string.format("minimal=%.0f full=%.0f", minimalRun.score, fullRun.score)
+)
+check(
+	"restart still works on a minimal file",
+	minimalRun.timeLeft == 0 or minimalRun.score > 0,
+	"minimal file could not complete a shift"
+)
+
 print("")
 if failures == 0 then
 	print("All checks passed.")

@@ -12,6 +12,79 @@ sample code — and every number below was measured by `rive/reactor_sim.test.lu
 
 ---
 
+## 0. The short version — start here
+
+**This document is long because it records the reasoning. The actual job is small.**
+If you only read one section, read this one.
+
+### What you are not doing
+
+You are not writing the game. `rive/reactor_sim.luau` is finished and tested. You paste
+it in and never open it again except to nudge numbers in the Rive inspector. There is no
+code to write, no bugs of yours to find in the logic, and no maths to get right.
+
+### How much has to be wired up
+
+The property tables in section 5 list about thirty things. **Ten of them make a
+complete, playable game.** The rest are hooks for polish, and the script skips anything
+you haven't created — every read and write is guarded, so a half-built file works fine
+instead of erroring. This is verified: a ten-property file scores *identically* to a
+fully wired one.
+
+Create these ten and stop:
+
+| Property | Type | Direction |
+|---|---|---|
+| `powerIndex` | Number | your buttons write it |
+| `radiatorsStowed` | Boolean | your toggle writes it |
+| `startRun` | Trigger | your restart button fires it |
+| `temperature` | Number | the main gauge |
+| `radiatorCapacity` | Number | a second bar |
+| `nextWaveIn` | Number | the countdown |
+| `deployment` | Number | 0–1, drives the panels folding |
+| `score` | Number | text |
+| `timeLeft` | Number | text |
+| `running` | Boolean | swaps play and results screens |
+
+That's five clickable shapes, two bars, three bits of text. Everything after that —
+`efficiency`, `exposed`, the leaderboard, the triggers for shake and sparks — is
+optional and can be added one at a time, in any order, whenever you have time spare.
+
+### Do this on your first day, before any art
+
+The one genuine unknown is whether you can get Rive's scripting and data binding
+working, because that's newer and it's the part you haven't done before. So prove the
+pipeline end to end before you invest in anything that looks nice:
+
+1. New file, one artboard.
+2. A view model called `Reactor` with a single Number property called `temperature`.
+3. A Node script with the file pasted in, added to the artboard.
+4. One rectangle whose height is bound to `temperature`.
+
+If that rectangle moves on its own, you are done with the hard part — everything else is
+the same four steps repeated with different names. If it doesn't, you have found your
+real problem on day one instead of day fifteen, with time to ask on the Rive community
+forum. Do not build a beautiful reactor first and try to connect it at the end.
+
+### Is three weeks realistic?
+
+For a rough, playable, demoable prototype: yes, with room to spare, **provided you spend
+the first day on that spike and the middle stretch on legibility rather than looks.**
+The design is deliberately small — two controls, two meters, one threat — and it got
+*smaller* as we worked on it, not bigger. The original HTML game has three interacting
+systems and three controls; this has two and two.
+
+What would put it at risk is not the game, it's the usual things: getting absorbed in
+making the core glow beautifully before the game is playable, or trying to add a third
+system back in. Follow the stage order in section 6 and you'll have something demoable
+at the end of the first stage and improve it from there.
+
+And you have a real safety net that's easy to forget: **the HTML version already works.**
+If Rive fights you, you can still run your demo in a browser. The Rive build is an
+upgrade, not a do-or-die.
+
+---
+
 ## 1. The good news about Rive
 
 Rive Scripting is generally available and runs on **Luau** (Roblox's typed dialect of
@@ -168,36 +241,39 @@ results panel. The competition is the fun part and it should be visible while th
 Make one view model called `Reactor` with these properties. The names must match the
 script exactly.
 
+Properties marked **essential** are the ten from section 0 that make a playable game.
+Everything else is optional polish, and the script skips anything you haven't created.
+
 **Your UI writes these; the script reads them:**
 
 | Property | Type | Notes |
 |---|---|---|
-| `powerIndex` | Number | 0–3 for 25/50/75/100% |
-| `radiatorsStowed` | Boolean | true = folded and protected |
-| `startRun` | Trigger | fire to start or restart |
+| `powerIndex` | Number | **essential** — 0–3 for 25/50/75/100% |
+| `radiatorsStowed` | Boolean | **essential** — true = folded and protected |
+| `startRun` | Trigger | **essential** — fire to start or restart |
 
 **The script writes these; bind your artwork to them:**
 
 | Property | Type | What it's for |
 |---|---|---|
-| `temperature` | Number | 0–100, you lose at 100. Core hue, glow, the main gauge |
+| `temperature` | Number | **essential** — 0–100, you lose at 100. Core hue, glow, main gauge |
 | `temperatureDrift` | Number | Signed. A rising/falling arrow |
 | `dangerZone` | Boolean | Alarm states |
 | `efficiency` | Number | Current output multiplier — show it, it's the reward |
 | `headroom` | Number | 0–1 of safe range left |
-| `radiatorCapacity` | Number | 0–1 surviving panel area |
-| `deployment` | Number | 0–1 — drive the panel fold animation directly from this |
+| `radiatorCapacity` | Number | **essential** — 0–1 surviving panel area |
+| `deployment` | Number | **essential** — 0–1, drive the panel fold animation from this |
 | `stowed` | Boolean | What the switch is asking for |
 | `shedding` | Number | Heat being radiated now. Panel glow, heat shimmer |
 | `outputMW` | Number | Current output |
-| `score` | Number | The score readout |
-| `nextWaveIn` | Number | Seconds to the next field — **put this on screen, it's the plan** |
+| `score` | Number | **essential** — the score readout |
+| `nextWaveIn` | Number | **essential** — seconds to the next field. This is the plan; show it |
 | `waveImminent` | Boolean | Inside the warning window |
 | `waveProximity` | Number | 0–1 across the warning. Countdown ring |
 | `exposed` | Boolean | A field is close and the panels are still out. Big red light |
 | `damageCount` | Number | Hits taken |
-| `timeLeft` | Number | The clock |
-| `running` | Boolean | Swaps menu and play states |
+| `timeLeft` | Number | **essential** — the clock |
+| `running` | Boolean | **essential** — swaps menu, play and results states |
 | `lastScore`, `bestScore` | Number | Results and session best |
 | `best1`, `best2`, `best3` | Number | The leaderboard |
 | `lastRank` | Number | 1–3, or 0 if unplaced |
