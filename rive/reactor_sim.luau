@@ -4,32 +4,44 @@
 -- A Rive Node script (Luau). Paste this into a new Node script in the Rive editor.
 --
 -- ===========================================================================
--- THE GAME IN FOUR RULES
+-- THE SITUATION
+--   You are running a ship's reactor. Everything you generate goes into the drive
+--   capacitors, and you have one shift to bank as much as you can.
 --
---   1. POWER makes money and makes heat.
---   2. THE HOTTER THE CORE, THE MORE EVERY UNIT OF POWER IS WORTH. Push past the
---      red line and you melt down and lose the run.
---   3. COOLING removes heat, but it burns COOLANT RESERVE. The reserve refills ONLY
---      while the pumps are switched OFF, and an empty reserve means the pumps barely
---      work at all.
---   4. DEBRIS waves arrive every 10-20 seconds. Route power to SHIELDS to block one.
---      Anything that gets through spikes the core temperature and permanently wrecks
---      some of your cooling capacity.
+-- THE FOUR RULES (all of them are just how a real ship works)
 --
--- WHY THAT IS A GAME AND NOT A THERMOSTAT
---   You want to sit as close to the red line as you dare, because heat is money.
---   Getting there is easy: ease off the pumps. Staying there is the hard part,
---   because heat only ever comes down by spending reserve, and reserve only ever
---   comes back by letting heat climb. The two meters fight each other, so neither
---   switch can be set once and forgotten.
+--   1. More reactor power means more output and a hotter core.
 --
---   The run therefore has a rhythm: bank reserve while the core warms, cash the
---   heat in at high power, then spend the reserve to pull back from the edge before
---   a debris hit shoves you over it.
+--   2. A hot core is a MORE efficient core, so heat is money -- right up until the
+--      core hits its limit and you lose the ship.
+--
+--   3. In vacuum the only way to shed heat is to radiate it. The radiators work far
+--      harder when the core is hot, so every power setting settles at its own
+--      temperature. At full power the reactor makes more heat than the radiators can
+--      ever shed, so full power is a burst, not a setting.
+--
+--   4. Debris fields come through on a schedule you can see. Radiators are huge and
+--      fragile, so fold them or lose them -- and folded radiators shed almost
+--      nothing, so throttle down before you fold.
+--
+-- WHY THAT IS A GAME
+--   Between debris fields you want the core as hot as you dare, because hot is
+--   efficient. But the hotter you are when a field arrives, the less room you have to
+--   absorb the heat that builds while the radiators are folded. So the run is a
+--   sequence of bets: push the core up now, then judge when to back off and fold.
+--
+--   Fold too early and you throw away good earning time. Fold too late, or fold while
+--   still running hot, and the core cooks with nowhere to put the heat. Do not fold at
+--   all and you keep every watt, but the debris shreds radiator area you never get
+--   back, and every setting you own gets hotter for the rest of the run.
+--
+--   Near the end of the shift, radiators you will never need again stop being worth
+--   protecting. Burning them for a last few seconds of full output is the right call,
+--   and it is the best way to take the top score.
 -- ===========================================================================
 --
 -- WHAT THIS SCRIPT DOES NOT DO
---   It draws nothing. Gauges, the core, the shield bubble, switches and text are all
+--   It draws nothing. Gauges, the core, the radiator panels, switches and text are all
 --   ordinary Rive artwork bound to the view model properties below. You should not
 --   need to touch this file to change how the game looks.
 --
@@ -38,111 +50,86 @@
 
 -- ---------------------------------------------------------------------------
 -- View model properties this script READS (set these from your UI)
---   powerIndex      number   0..3  ->  25 / 50 / 75 / 100 % power
---   coolingIndex    number   0..3  ->  OFF / LOW / HIGH / MAX pumps
---   routeToShields  boolean  false = earn score, true = charge shields
---   startRun        trigger  fire to start or restart a run
+--   powerIndex       number   0..3  ->  25 / 50 / 75 / 100 % reactor power
+--   radiatorsStowed  boolean  true = folded away and protected
+--   startRun         trigger  fire to start or restart a shift
 --
 -- View model properties this script WRITES (bind your artwork to these)
 --   Core
---     temperature       number   0..100. Meltdown at 100. Core hue, glow, gauge
---     temperatureDrift  number   signed points/sec, for a rising/falling arrow
---     dangerZone        boolean  true once temperature is into the red
---     heatBonus         number   the current output multiplier from being hot
---   Coolant
---     coolant           number   0..100 reserve remaining
---     coolantDrift      number   signed points/sec
---     coolantDry        boolean  true when the reserve is empty and pumps are failing
---     coolingCapacity   number   0..1, how much cooling hardware still works
---   Money
---     outputMW          number   what is currently reaching the grid
---     score             number   running total
---   Shields and threats
---     shield            number   0..100
---     shieldRequired    number   0..100, how much the inbound wave needs
---     waveInbound       boolean  true while debris is on its way
---     waveProximity     number   0..1, 0 when the warning starts, 1 at impact
---     damageCount       number   how many breaches have been taken
---   Run and demo
---     timeLeft          number   seconds remaining
---     running           boolean  true during a run
---     lastScore         number   score of the run that just finished
---     bestScore         number   best score this session
---     best1/best2/best3 number   session leaderboard, highest first
---     lastRank          number   where the last run placed (1..3, 0 if unplaced)
---     runsPlayed        number   how many runs this session
+--     temperature      number   0..100. You lose at 100. Core hue, glow, main gauge
+--     temperatureDrift number   signed points/sec, for a rising/falling arrow
+--     dangerZone       boolean  true once the core is into the red
+--     efficiency       number   current output multiplier from being hot
+--     headroom         number   0..1, how much of the safe range is left
+--   Radiators
+--     radiatorCapacity number   0..1, how much radiator area survives
+--     deployment       number   0..1, 0 folded, 1 fully out (panels animate on this)
+--     stowed           boolean  what the switch is currently asking for
+--     shedding         number   heat being radiated right now, for glow or particles
+--   Output
+--     outputMW         number   what the reactor is delivering
+--     score            number   running total banked
+--   The debris schedule
+--     nextWaveIn       number   seconds until the next debris field
+--     waveImminent     boolean  true inside the final warning window
+--     waveProximity    number   0..1 across the warning window
+--     exposed          boolean  true if a field would catch the radiators out
+--     damageCount      number   how many times the radiators have been hit
+--   Shift and demo
+--     timeLeft         number   seconds remaining
+--     running          boolean  true during a shift
+--     lastScore        number   score of the shift that just finished
+--     bestScore        number   best this session
+--     best1/best2/best3 number  session leaderboard, highest first
+--     lastRank         number   where the last shift placed (1..3, 0 if unplaced)
+--     runsPlayed       number   how many shifts this session
 --   Triggers
---     breach / shieldHeld / meltdown / runEnded / newRecord
+--     radiatorHit / meltdown / runEnded / newRecord / waveWarning / wavePassed
 -- ---------------------------------------------------------------------------
 
 local POWER_LEVELS = { 25, 50, 75, 100 }
--- Pump settings. OFF is a real, useful position: it is how you refill the reserve
--- fastest, at the price of letting the core climb.
-local COOLING_LEVELS = { 0, 33, 66, 100 }
-
 local MAX_CATCHUP_STEPS = 5
 local LEADERBOARD_SIZE = 3
 
 export type Reactor = {
-	-- ---- Run ----
+	-- ---- Shift ----
 	runSeconds: Input<number>,
 	fixedStep: Input<number>,
 	randomSeed: Input<number>,
 
-	-- ---- Money ----
+	-- ---- Output ----
 	maxOutputMW: Input<number>,
 	scoreRate: Input<number>,
-	-- Output climbs faster than linearly with the power setting, because turbines are
-	-- far more efficient near full load. Without this the power switch is decorative:
-	-- if output and heat both scale linearly with power, then moving power between the
-	-- banking phase and the dumping phase earns exactly the same either way, and there
-	-- is no reason to ever touch it.
-	outputExponent: Input<number>,
-	-- Output multiplier across the temperature range. This is what makes heat
-	-- desirable rather than merely survivable.
-	heatBonusCold: Input<number>,
-	heatBonusHot: Input<number>,
+	-- A heat engine gets more efficient as its hot side gets hotter, which is why
+	-- pushing the core up is worth doing at all.
+	efficiencyCold: Input<number>,
+	efficiencyHot: Input<number>,
 
-	-- ---- Temperature ----
-	heatStart: Input<number>,
-	heatGenBase: Input<number>,
-	heatCoolBase: Input<number>,
-	heatRateScale: Input<number>,
-	meltdownAt: Input<number>,
+	-- ---- Core and radiators ----
+	tempStart: Input<number>,
+	tempLimit: Input<number>,
 	dangerFrom: Input<number>,
-
-	-- ---- Coolant reserve ----
-	coolantStart: Input<number>,
-	coolantMax: Input<number>,
-	coolantRefill: Input<number>,
-	coolantDrainAtMax: Input<number>,
-	-- How well the pumps still work once the reserve is empty.
-	dryEffectiveness: Input<number>,
-
-	-- ---- Shields ----
-	shieldStart: Input<number>,
-	shieldMax: Input<number>,
-	shieldDrain: Input<number>,
-	shieldWaveDrain: Input<number>,
-	shieldChargePerMW: Input<number>,
+	-- Heat shed at full radiator deployment, as a fraction of the heat that full
+	-- reactor power makes. Below 1 on purpose: that is what stops full power being
+	-- something you can simply leave switched on.
+	rejectionAtFull: Input<number>,
+	-- How sharply radiator performance climbs with core temperature.
+	rejectionExponent: Input<number>,
+	-- What folded radiators still manage, through the hull.
+	stowedRejection: Input<number>,
+	-- Seconds for the panels to fold or unfold. Folding is a commitment.
+	deployTravelSeconds: Input<number>,
+	thermalRate: Input<number>,
 
 	-- ---- Debris ----
-	firstWaveMin: Input<number>,
-	firstWaveSpread: Input<number>,
-	waveGapMin: Input<number>,
-	waveGapSpread: Input<number>,
-	waveGapPerBreach: Input<number>,
-	waveGapFloor: Input<number>,
-	warningMin: Input<number>,
-	warningSpread: Input<number>,
-	strengthMin: Input<number>,
-	strengthSpread: Input<number>,
-	strengthPerBreach: Input<number>,
-	breachAllowance: Input<number>,
-	absorbCost: Input<number>,
-	coolingLossPerBreach: Input<number>,
-	coolingCapacityFloor: Input<number>,
-	breachHeat: Input<number>,
+	firstWaveSeconds: Input<number>,
+	waveIntervalMin: Input<number>,
+	waveIntervalSpread: Input<number>,
+	waveIntervalPerHit: Input<number>,
+	waveIntervalFloor: Input<number>,
+	warningSeconds: Input<number>,
+	radiatorLossPerHit: Input<number>,
+	radiatorCapacityFloor: Input<number>,
 
 	-- ---- Internal state ----
 	accumulator: number,
@@ -150,40 +137,36 @@ export type Reactor = {
 	isRunning: boolean,
 	timeLeft: number,
 	score: number,
-	heat: number,
-	heatDrift: number,
-	coolant: number,
-	coolantDrift: number,
-	coolingHealth: number,
-	shield: number,
-	damage: number,
+	temp: number,
+	tempDrift: number,
+	capacity: number,
+	deployment: number,
+	shedding: number,
 	output: number,
+	damage: number,
 	waveTimer: number,
-	waveActive: boolean,
-	warningLeft: number,
-	warningTotal: number,
-	pendingStrength: number,
+	warned: boolean,
 	leaderboard: { number },
 	runs: number,
 
 	-- ---- Cached view model properties ----
 	pPowerIndex: any,
-	pCoolingIndex: any,
-	pRouteToShields: any,
+	pRadiatorsStowed: any,
 	pTemperature: any,
 	pTemperatureDrift: any,
 	pDangerZone: any,
-	pHeatBonus: any,
-	pCoolant: any,
-	pCoolantDrift: any,
-	pCoolantDry: any,
-	pCoolingCapacity: any,
+	pEfficiency: any,
+	pHeadroom: any,
+	pRadiatorCapacity: any,
+	pDeployment: any,
+	pStowed: any,
+	pShedding: any,
 	pOutputMW: any,
 	pScore: any,
-	pShield: any,
-	pShieldRequired: any,
-	pWaveInbound: any,
+	pNextWaveIn: any,
+	pWaveImminent: any,
 	pWaveProximity: any,
+	pExposed: any,
 	pDamageCount: any,
 	pTimeLeft: any,
 	pRunning: any,
@@ -194,16 +177,16 @@ export type Reactor = {
 	pBest3: any,
 	pLastRank: any,
 	pRunsPlayed: any,
-	tBreach: any,
-	tShieldHeld: any,
+	tRadiatorHit: any,
 	tMeltdown: any,
 	tRunEnded: any,
 	tNewRecord: any,
+	tWaveWarning: any,
+	tWavePassed: any,
 }
 
 -- ---------------------------------------------------------------------------
--- Random numbers. Park-Miller: reproducible from randomSeed, and the arithmetic
--- stays exact in floating point.
+-- Random numbers. Park-Miller: reproducible from randomSeed, exact in floating point.
 -- ---------------------------------------------------------------------------
 local RNG_MODULUS = 2147483647
 local RNG_MULTIPLIER = 16807
@@ -213,131 +196,80 @@ local function nextRandom(self: Reactor): number
 	return self.rngState / RNG_MODULUS
 end
 
-local function randomRange(self: Reactor, base: number, spread: number): number
-	return base + nextRandom(self) * spread
-end
-
 -- ---------------------------------------------------------------------------
--- Reading the player's switches
+-- Reading the player's controls
 -- ---------------------------------------------------------------------------
-local function levelFrom(list: { number }, property: any, fallbackIndex: number): number
-	local index = fallbackIndex
-	if property then
-		-- The UI writes 0..3; Luau tables start at 1.
-		index = math.floor(property.value + 0.5) + 1
-	end
-	if index < 1 then
-		index = 1
-	elseif index > #list then
-		index = #list
-	end
-	return list[index]
-end
-
 local function currentPower(self: Reactor): number
-	return levelFrom(POWER_LEVELS, self.pPowerIndex, 2)
+	local index = 2
+	if self.pPowerIndex then
+		index = math.floor(self.pPowerIndex.value + 0.5) + 1
+	end
+	index = math.clamp(index, 1, #POWER_LEVELS)
+	return POWER_LEVELS[index]
 end
 
-local function currentCooling(self: Reactor): number
-	return levelFrom(COOLING_LEVELS, self.pCoolingIndex, 2)
-end
-
-local function isRoutingToShields(self: Reactor): boolean
-	if self.pRouteToShields then
-		return self.pRouteToShields.value == true
+local function wantsStowed(self: Reactor): boolean
+	if self.pRadiatorsStowed then
+		return self.pRadiatorsStowed.value == true
 	end
 	return false
 end
 
 -- ---------------------------------------------------------------------------
--- The core relationships
+-- Thermodynamics
 -- ---------------------------------------------------------------------------
 
--- Heat is money: a hot core converts power to grid output far more effectively than
--- a cold one. This is the reason to run near the edge.
-local function heatBonusFor(self: Reactor): number
-	local fraction = math.clamp(self.heat / self.meltdownAt, 0, 1)
-	return self.heatBonusCold + (self.heatBonusHot - self.heatBonusCold) * fraction
+-- A hotter core converts heat to output more effectively. This is the reason to run
+-- the reactor hot instead of merely keeping it alive.
+local function efficiencyFor(self: Reactor): number
+	local fraction = math.clamp(self.temp / self.tempLimit, 0, 1)
+	return self.efficiencyCold + (self.efficiencyHot - self.efficiencyCold) * fraction
 end
 
--- How much heat the pumps actually remove. Reduced permanently by debris damage,
--- and crippled while the reserve is empty.
-local function coolingPowerFor(self: Reactor, cooling: number): number
-	local effectiveness = self.coolingHealth
-	if self.coolant <= 0 then
-		effectiveness *= self.dryEffectiveness
-	end
-	return (cooling / 100) * self.heatCoolBase * effectiveness
+-- Heat the reactor is producing, as a fraction of what full power produces.
+local function heatIn(power: number): number
+	return power / 100
 end
 
-local function heatDriftFor(self: Reactor, power: number, cooling: number): number
-	local generated = (power / 100) * self.heatGenBase
-	return (generated - coolingPowerFor(self, cooling)) * self.heatRateScale
-end
-
--- The reserve refills ONLY with the pumps off, and drains at every other setting.
--- That is deliberate and it is the heart of the design: there is no pump setting you
--- can leave alone, because the only one that pays you back is the one that lets the
--- core climb. Give any setting both a refilling reserve and survivable heat and the
--- whole game collapses into parking both switches and watching.
-local function coolantDriftFor(self: Reactor, cooling: number): number
-	if cooling <= 0 then
-		return self.coolantRefill
-	end
-	return -self.coolantDrainAtMax * (cooling / 100)
+-- Heat the radiators are shedding. Rises steeply with core temperature, scales with
+-- surviving radiator area, and collapses to almost nothing when the panels are folded.
+local function heatOut(self: Reactor): number
+	local hot = math.clamp(self.temp / self.tempLimit, 0, 1)
+	local full = self.capacity * self.rejectionAtFull * (hot ^ self.rejectionExponent)
+	local folded = self.capacity * self.rejectionAtFull * self.stowedRejection
+	return folded + (full - folded) * self.deployment
 end
 
 -- ---------------------------------------------------------------------------
--- Debris waves
+-- Debris
 -- ---------------------------------------------------------------------------
 local function scheduleWave(self: Reactor)
-	local gap = randomRange(self, self.waveGapMin, self.waveGapSpread)
-		- self.damage * self.waveGapPerBreach
-	-- Floored, so heavy damage can never stack waves on top of each other.
-	self.waveTimer = math.max(self.waveGapFloor, gap)
-	self.waveActive = false
-	self.warningLeft = 0
-	self.warningTotal = 0
-	self.pendingStrength = 0
-end
-
-local function launchWave(self: Reactor)
-	self.waveActive = true
-	self.warningTotal = randomRange(self, self.warningMin, self.warningSpread)
-	self.warningLeft = self.warningTotal
-
-	local strength = randomRange(self, self.strengthMin, self.strengthSpread)
-		+ self.damage * self.strengthPerBreach
-	-- Capped at what a full shield can absorb, so a bad run gets harder without ever
-	-- becoming impossible.
-	self.pendingStrength = math.min(strength, self.shieldMax + self.breachAllowance)
+	local interval = self.waveIntervalMin
+		+ nextRandom(self) * self.waveIntervalSpread
+		- self.damage * self.waveIntervalPerHit
+	self.waveTimer = math.max(self.waveIntervalFloor, interval)
+	self.warned = false
 end
 
 local function resolveWave(self: Reactor)
-	local strength = self.pendingStrength
-	local absorbed = math.min(self.shield, strength)
-	local breach = strength - absorbed
-	self.shield = math.max(0, self.shield - absorbed * self.absorbCost)
-
-	if breach > self.breachAllowance then
+	-- Anything still unfolded gets torn up, in proportion to how exposed it was.
+	if self.deployment > 0.01 then
 		self.damage += 1
-		self.coolingHealth = math.max(
-			self.coolingCapacityFloor,
-			self.coolingHealth - self.coolingLossPerBreach
+		self.capacity = math.max(
+			self.radiatorCapacityFloor,
+			self.capacity - self.radiatorLossPerHit * self.deployment
 		)
-		self.heat += self.breachHeat
-		if self.tBreach then
-			self.tBreach:fire()
+		if self.tRadiatorHit then
+			self.tRadiatorHit:fire()
 		end
-	elseif self.tShieldHeld then
-		self.tShieldHeld:fire()
+	elseif self.tWavePassed then
+		self.tWavePassed:fire()
 	end
-
 	scheduleWave(self)
 end
 
 -- ---------------------------------------------------------------------------
--- Run lifecycle
+-- Shift lifecycle
 -- ---------------------------------------------------------------------------
 local function recordScore(self: Reactor)
 	local final = math.floor(self.score)
@@ -352,7 +284,6 @@ local function recordScore(self: Reactor)
 		table.remove(board)
 	end
 
-	-- Where did this run place? 0 means it did not make the board.
 	local rank = 0
 	for index, value in board do
 		if value == final then
@@ -361,14 +292,13 @@ local function recordScore(self: Reactor)
 		end
 	end
 
-	local isRecord = rank == 1 and self.runs > 1
 	if self.pLastScore then
 		self.pLastScore.value = final
 	end
 	if self.pLastRank then
 		self.pLastRank.value = rank
 	end
-	if isRecord and self.tNewRecord then
+	if rank == 1 and self.runs > 1 and self.tNewRecord then
 		self.tNewRecord:fire()
 	end
 end
@@ -390,20 +320,18 @@ local function startRun(self: Reactor)
 	self.isRunning = true
 	self.timeLeft = self.runSeconds
 	self.score = 0
-	self.heat = self.heatStart
-	self.heatDrift = 0
-	self.coolant = self.coolantStart
-	self.coolantDrift = 0
-	self.coolingHealth = 1
-	self.shield = self.shieldStart
-	self.damage = 0
+	self.temp = self.tempStart
+	self.tempDrift = 0
+	self.capacity = 1
+	self.deployment = 1
+	self.shedding = 0
 	self.output = 0
-	self.waveActive = false
-	-- Park-Miller degenerates at 0, so keep the state in 1..modulus-1. Vary it per
-	-- run so repeat plays during a demo are not identical.
+	self.damage = 0
+	-- Park-Miller degenerates at 0, so keep the state in 1..modulus-1. Vary it per run
+	-- so repeat plays during a demo are not identical.
 	self.rngState = (math.floor(self.randomSeed) + self.runs * 7717) % (RNG_MODULUS - 1) + 1
-	scheduleWave(self)
-	self.waveTimer = randomRange(self, self.firstWaveMin, self.firstWaveSpread)
+	self.waveTimer = self.firstWaveSeconds
+	self.warned = false
 end
 
 -- ---------------------------------------------------------------------------
@@ -418,47 +346,38 @@ local function stepOnce(self: Reactor, dt: number)
 	end
 
 	local power = currentPower(self)
-	local cooling = currentCooling(self)
 
-	-- Coolant first, so an empty reserve cripples the pumps on the same step.
-	self.coolantDrift = coolantDriftFor(self, cooling)
-	self.coolant = math.clamp(self.coolant + self.coolantDrift * dt, 0, self.coolantMax)
+	-- Panels take time to fold and unfold, so committing to fold costs seconds at
+	-- both ends.
+	local travel = dt / math.max(0.05, self.deployTravelSeconds)
+	if wantsStowed(self) then
+		self.deployment = math.max(0, self.deployment - travel)
+	else
+		self.deployment = math.min(1, self.deployment + travel)
+	end
 
-	self.heatDrift = heatDriftFor(self, power, cooling)
-	self.heat = math.max(0, self.heat + self.heatDrift * dt)
+	self.shedding = heatOut(self)
+	self.tempDrift = (heatIn(power) - self.shedding) * self.thermalRate
+	self.temp = math.max(0, self.temp + self.tempDrift * dt)
 
-	if self.heat >= self.meltdownAt then
-		self.heat = self.meltdownAt
+	if self.temp >= self.tempLimit then
+		self.temp = self.tempLimit
 		endRun(self, true)
 		return
 	end
 
-	self.output = ((power / 100) ^ self.outputExponent) * self.maxOutputMW * heatBonusFor(self)
+	self.output = (power / 100) * self.maxOutputMW * efficiencyFor(self)
+	self.score += self.output * self.scoreRate * dt
 
-	if isRoutingToShields(self) then
-		self.shield += self.output * self.shieldChargePerMW * dt
-		self.output = 0
-	else
-		self.score += self.output * self.scoreRate * dt
-	end
-
-	-- Shields always leak, so they cannot simply be banked at the start of a run.
-	local drain = self.shieldDrain
-	if self.waveActive then
-		drain += self.shieldWaveDrain
-	end
-	self.shield = math.clamp(self.shield - drain * dt, 0, self.shieldMax)
-
-	if self.waveActive then
-		self.warningLeft -= dt
-		if self.warningLeft <= 0 then
-			resolveWave(self)
+	self.waveTimer -= dt
+	if not self.warned and self.waveTimer <= self.warningSeconds then
+		self.warned = true
+		if self.tWaveWarning then
+			self.tWaveWarning:fire()
 		end
-	else
-		self.waveTimer -= dt
-		if self.waveTimer <= 0 then
-			launchWave(self)
-		end
+	end
+	if self.waveTimer <= 0 then
+		resolveWave(self)
 	end
 end
 
@@ -472,32 +391,32 @@ local function put(property: any, value: any)
 end
 
 local function publish(self: Reactor)
-	put(self.pTemperature, self.heat)
-	put(self.pTemperatureDrift, self.heatDrift)
-	put(self.pDangerZone, self.heat >= self.dangerFrom)
-	put(self.pHeatBonus, heatBonusFor(self))
-	put(self.pCoolant, self.coolant)
-	put(self.pCoolantDrift, self.coolantDrift)
-	put(self.pCoolantDry, self.coolant <= 0)
-	put(self.pCoolingCapacity, self.coolingHealth)
+	put(self.pTemperature, self.temp)
+	put(self.pTemperatureDrift, self.tempDrift)
+	put(self.pDangerZone, self.temp >= self.dangerFrom)
+	put(self.pEfficiency, efficiencyFor(self))
+	put(self.pHeadroom, math.clamp((self.tempLimit - self.temp) / self.tempLimit, 0, 1))
+	put(self.pRadiatorCapacity, self.capacity)
+	put(self.pDeployment, self.deployment)
+	put(self.pStowed, wantsStowed(self))
+	put(self.pShedding, self.shedding)
 	put(self.pOutputMW, self.output)
 	put(self.pScore, math.floor(self.score))
-	put(self.pShield, self.shield)
+	put(self.pNextWaveIn, math.max(0, self.waveTimer))
+	put(self.pWaveImminent, self.waveTimer <= self.warningSeconds)
 	put(self.pDamageCount, self.damage)
 	put(self.pTimeLeft, self.timeLeft)
 	put(self.pRunning, self.isRunning)
-	put(self.pWaveInbound, self.waveActive)
 	put(self.pRunsPlayed, self.runs)
 
-	-- Tell the player how much shield the inbound wave actually needs. Without this
-	-- the right amount to charge is invisible and can only be found by dying.
-	if self.waveActive then
-		local required = math.max(0, self.pendingStrength - self.breachAllowance)
-		put(self.pShieldRequired, math.min(required, self.shieldMax))
-		local elapsed = self.warningTotal - self.warningLeft
-		put(self.pWaveProximity, math.clamp(elapsed / math.max(0.001, self.warningTotal), 0, 1))
+	-- True when a field would currently catch the panels out. This is the single most
+	-- useful warning light you can put on screen.
+	put(self.pExposed, self.waveTimer <= self.warningSeconds and self.deployment > 0.01)
+
+	if self.waveTimer <= self.warningSeconds then
+		local elapsed = self.warningSeconds - self.waveTimer
+		put(self.pWaveProximity, math.clamp(elapsed / math.max(0.001, self.warningSeconds), 0, 1))
 	else
-		put(self.pShieldRequired, 0)
 		put(self.pWaveProximity, 0)
 	end
 
@@ -516,23 +435,23 @@ function init(self: Reactor, context: Context): boolean
 
 	if vm then
 		self.pPowerIndex = vm:getNumber("powerIndex")
-		self.pCoolingIndex = vm:getNumber("coolingIndex")
-		self.pRouteToShields = vm:getBoolean("routeToShields")
+		self.pRadiatorsStowed = vm:getBoolean("radiatorsStowed")
 
 		self.pTemperature = vm:getNumber("temperature")
 		self.pTemperatureDrift = vm:getNumber("temperatureDrift")
 		self.pDangerZone = vm:getBoolean("dangerZone")
-		self.pHeatBonus = vm:getNumber("heatBonus")
-		self.pCoolant = vm:getNumber("coolant")
-		self.pCoolantDrift = vm:getNumber("coolantDrift")
-		self.pCoolantDry = vm:getBoolean("coolantDry")
-		self.pCoolingCapacity = vm:getNumber("coolingCapacity")
+		self.pEfficiency = vm:getNumber("efficiency")
+		self.pHeadroom = vm:getNumber("headroom")
+		self.pRadiatorCapacity = vm:getNumber("radiatorCapacity")
+		self.pDeployment = vm:getNumber("deployment")
+		self.pStowed = vm:getBoolean("stowed")
+		self.pShedding = vm:getNumber("shedding")
 		self.pOutputMW = vm:getNumber("outputMW")
 		self.pScore = vm:getNumber("score")
-		self.pShield = vm:getNumber("shield")
-		self.pShieldRequired = vm:getNumber("shieldRequired")
-		self.pWaveInbound = vm:getBoolean("waveInbound")
+		self.pNextWaveIn = vm:getNumber("nextWaveIn")
+		self.pWaveImminent = vm:getBoolean("waveImminent")
 		self.pWaveProximity = vm:getNumber("waveProximity")
+		self.pExposed = vm:getBoolean("exposed")
 		self.pDamageCount = vm:getNumber("damageCount")
 		self.pTimeLeft = vm:getNumber("timeLeft")
 		self.pRunning = vm:getBoolean("running")
@@ -545,11 +464,12 @@ function init(self: Reactor, context: Context): boolean
 		self.pLastRank = vm:getNumber("lastRank")
 		self.pRunsPlayed = vm:getNumber("runsPlayed")
 
-		self.tBreach = vm:getTrigger("breach")
-		self.tShieldHeld = vm:getTrigger("shieldHeld")
+		self.tRadiatorHit = vm:getTrigger("radiatorHit")
 		self.tMeltdown = vm:getTrigger("meltdown")
 		self.tRunEnded = vm:getTrigger("runEnded")
 		self.tNewRecord = vm:getTrigger("newRecord")
+		self.tWaveWarning = vm:getTrigger("waveWarning")
+		self.tWavePassed = vm:getTrigger("wavePassed")
 
 		local start = vm:getTrigger("startRun")
 		if start then
@@ -562,9 +482,9 @@ function init(self: Reactor, context: Context): boolean
 	return true
 end
 
--- Advance in fixed steps rather than by raw frame time, so the game plays the same
--- on a 60Hz and a 120Hz screen and a stalled frame cannot make it lurch. This is
--- the pattern from Rive's "Fixed-Step Advance" docs.
+-- Advance in fixed steps rather than by raw frame time, so the game plays the same on
+-- a 60Hz and a 120Hz screen and a stalled frame cannot make it lurch. This is the
+-- pattern from Rive's "Fixed-Step Advance" docs.
 function advance(self: Reactor, seconds: number): boolean
 	if not self.isRunning then
 		publish(self)
@@ -581,7 +501,6 @@ function advance(self: Reactor, seconds: number): boolean
 		steps += 1
 	end
 
-	-- If we hit the step ceiling, drop the backlog rather than trying to catch up.
 	if self.accumulator > dt * MAX_CATCHUP_STEPS then
 		self.accumulator = 0
 	end
@@ -595,68 +514,41 @@ return function(): Node<Reactor>
 		init = init,
 		advance = advance,
 
-		-- ---- Run ----
+		-- ---- Shift ----
 		-- 75 seconds suits a demo: long enough to have a story, short enough that
 		-- people will queue for another go.
 		runSeconds = 75,
 		fixedStep = 1 / 60,
 		randomSeed = 12345,
 
-		-- ---- Money ----
+		-- ---- Output ----
 		maxOutputMW = 1200,
-		scoreRate = 0.7,
-		outputExponent = 1.5,
-		heatBonusCold = 0.6,
-		heatBonusHot = 1.7,
+		scoreRate = 0.6,
+		efficiencyCold = 0.55,
+		efficiencyHot = 1.0,
 
-		-- ---- Temperature (0-100, meltdown at the top) ----
-		heatStart = 30,
-		heatGenBase = 1.85,
-		heatCoolBase = 2.6,
-		-- Sets the tempo of the whole game, and it is the most important number here.
-		-- Lower means the core drifts more slowly and the player has longer between
-		-- decisions. At 4 the best play is a steady rhythm of roughly one switch change
-		-- every 1.3 seconds. Push it up towards 7 and frantic switch-mashing starts to
-		-- outscore composure; drop it to 3 and the core drifts so slowly that there is
-		-- no reason to go anywhere near the red line.
-		heatRateScale = 4,
-		meltdownAt = 100,
-		dangerFrom = 80,
-
-		-- ---- Coolant reserve ----
-		-- Refills only with the pumps OFF. Every other setting is borrowing.
-		coolantStart = 100,
-		coolantMax = 100,
-		coolantRefill = 14,
-		coolantDrainAtMax = 22,
-		-- Low on purpose: dry pumps must not be able to cool even a low-power core,
-		-- or the reserve stops mattering and the pumps can just be left on MAX.
-		dryEffectiveness = 0.1,
-
-		-- ---- Shields ----
-		shieldStart = 55,
-		shieldMax = 100,
-		shieldDrain = 6.2,
-		shieldWaveDrain = 5.5,
-		shieldChargePerMW = 0.05,
+		-- ---- Core and radiators ----
+		tempStart = 40,
+		tempLimit = 100,
+		dangerFrom = 82,
+		-- Under 1, so full power always outruns the radiators.
+		rejectionAtFull = 0.85,
+		rejectionExponent = 1.5,
+		stowedRejection = 0.05,
+		deployTravelSeconds = 1.2,
+		-- Sets the tempo. Higher means the core reacts faster and the player has less
+		-- time to think.
+		thermalRate = 10,
 
 		-- ---- Debris ----
-		firstWaveMin = 12,
-		firstWaveSpread = 5,
-		waveGapMin = 11,
-		waveGapSpread = 8,
-		waveGapPerBreach = 0.9,
-		waveGapFloor = 4,
-		warningMin = 2.4,
-		warningSpread = 1.1,
-		strengthMin = 26,
-		strengthSpread = 22,
-		strengthPerBreach = 4,
-		breachAllowance = 6,
-		absorbCost = 0.9,
-		coolingLossPerBreach = 0.08,
-		coolingCapacityFloor = 0.4,
-		breachHeat = 15,
+		firstWaveSeconds = 13,
+		waveIntervalMin = 13,
+		waveIntervalSpread = 5,
+		waveIntervalPerHit = 0.8,
+		waveIntervalFloor = 8,
+		warningSeconds = 5,
+		radiatorLossPerHit = 0.2,
+		radiatorCapacityFloor = 0.3,
 
 		-- ---- Internal state ----
 		accumulator = 0,
@@ -664,39 +556,35 @@ return function(): Node<Reactor>
 		isRunning = false,
 		timeLeft = 0,
 		score = 0,
-		heat = 30,
-		heatDrift = 0,
-		coolant = 100,
-		coolantDrift = 0,
-		coolingHealth = 1,
-		shield = 55,
-		damage = 0,
+		temp = 40,
+		tempDrift = 0,
+		capacity = 1,
+		deployment = 1,
+		shedding = 0,
 		output = 0,
+		damage = 0,
 		waveTimer = 0,
-		waveActive = false,
-		warningLeft = 0,
-		warningTotal = 0,
-		pendingStrength = 0,
+		warned = false,
 		leaderboard = {},
 		runs = 0,
 
 		pPowerIndex = nil,
-		pCoolingIndex = nil,
-		pRouteToShields = nil,
+		pRadiatorsStowed = nil,
 		pTemperature = nil,
 		pTemperatureDrift = nil,
 		pDangerZone = nil,
-		pHeatBonus = nil,
-		pCoolant = nil,
-		pCoolantDrift = nil,
-		pCoolantDry = nil,
-		pCoolingCapacity = nil,
+		pEfficiency = nil,
+		pHeadroom = nil,
+		pRadiatorCapacity = nil,
+		pDeployment = nil,
+		pStowed = nil,
+		pShedding = nil,
 		pOutputMW = nil,
 		pScore = nil,
-		pShield = nil,
-		pShieldRequired = nil,
-		pWaveInbound = nil,
+		pNextWaveIn = nil,
+		pWaveImminent = nil,
 		pWaveProximity = nil,
+		pExposed = nil,
 		pDamageCount = nil,
 		pTimeLeft = nil,
 		pRunning = nil,
@@ -707,10 +595,11 @@ return function(): Node<Reactor>
 		pBest3 = nil,
 		pLastRank = nil,
 		pRunsPlayed = nil,
-		tBreach = nil,
-		tShieldHeld = nil,
+		tRadiatorHit = nil,
 		tMeltdown = nil,
 		tRunEnded = nil,
 		tNewRecord = nil,
+		tWaveWarning = nil,
+		tWavePassed = nil,
 	}
 end
