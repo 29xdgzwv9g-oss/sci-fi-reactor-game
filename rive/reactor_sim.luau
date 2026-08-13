@@ -36,8 +36,10 @@
 --   back, and every setting you own gets hotter for the rest of the run.
 --
 --   Near the end of the shift, radiators you will never need again stop being worth
---   protecting. Burning them for a last few seconds of full output is the right call,
---   and it is the best way to take the top score.
+--   protecting, so if a field lands in the closing seconds you can just eat it and keep
+--   earning. Measured, that is worth well under a percent on average, because it only
+--   pays when the timing happens to line up -- treat it as a flourish for a player who
+--   spots it, not as something the game leans on.
 -- ===========================================================================
 --
 -- WHAT THIS SCRIPT DOES NOT DO
