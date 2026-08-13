@@ -1,8 +1,9 @@
 # sci-fi-reactor-game
 
-SCRAM — a reactor-management arcade game. Heat is money, so you run the core as close
-to meltdown as you dare, while the coolant reserve you need to pull back from the edge
-only refills when the pumps are off.
+SCRAM — a reactor-management arcade game. You run a ship's reactor as hot as you dare,
+because a hot core is an efficient core. The only way to shed heat in vacuum is to
+radiate it, and the radiators are fragile — so when a debris field comes through you
+have to throttle down and fold them away, shedding nothing while the core climbs.
 
 ## What's in here
 
@@ -11,7 +12,7 @@ only refills when the pumps are off.
 | `scram-stellar-reactor.html` | The original single-file HTML prototype. Open it in a browser to play. |
 | `MECHANICS_REVIEW.md` | Design and balance review of that prototype, with measured findings. |
 | `RIVE_PROTOTYPE_PLAN.md` | Build plan for remaking it in Rive, written for a non-programmer. |
-| `rive/reactor_sim.luau` | The reworked game logic as a Rive Node script (Luau), ready to paste into the editor. |
+| `rive/reactor_sim.luau` | The game logic as a Rive Node script (Luau), ready to paste into the editor. |
 | `rive/reactor_sim.test.luau` | Runs that script headlessly and asserts the loop has not collapsed. |
 | `tools/balance-sim.js` | Headless simulator of the original HTML game, for exploring balance changes. |
 
