@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>SCRAM — 2-Minute Power Run</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Share+Tech+Mono&display=swap');
+  
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    font-family: 'Share Tech Mono', monospace;
+    color: #0ff;
+  }
+  
+  #gameContainer {
+    width: 100%;
+    height: 100%;
+    position: relative;
+    background: #02040a;
+  }
+  
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+  
+  #overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.85);
+    z-index: 10;
+    pointer-events: auto;
+  }
+  
+  #overlay.hidden {
+    display: none;
+  }
+  
+  .hidden {
+    display: none !important;
+  }
+  
+  .panel {
+    background: linear-gradient(145deg, #0a1520, #051018);
+    border: 2px solid #0ff;
+    box-shadow: 0 0 30px rgba(0,255,255,0.3), inset 0 0 40px rgba(0,50,80,0.5);
+    padding: 40px 60px;
+    text-align: center;
+    max-width: 700px;
+    position: relative;
+  }
+  
+  .panel::before {
+    content: '';
+    position: absolute;
+    top: -2px; left: 20%; right: 20%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #0ff, transparent);
+  }
+  
+  h1 {
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 900;
+    font-size: 2.4rem;
+    letter-spacing: 0.15em;
+    color: #0ff;
+    text-shadow: 0 0 20px #0ff, 0 0 40px #0af;
+    margin-bottom: 8px;
+  }
+  
+  .subtitle {
+    font-size: 0.95rem;
+    color: #8af;
+    letter-spacing: 0.3em;
+    margin-bottom: 30px;
+    text-transform: uppercase;
+  }
+  
+  .desc {
+    font-size: 0.95rem;
+    line-height: 1.6;
+    color: #9cf;
+    margin-bottom: 28px;
+    text-align: left;
+  }
+  
+  .desc strong {
+    color: #0ff;
+  }
+  
+  .btn {
+    font-family: 'Orbitron', sans-serif;
+    background: transparent;
+    border: 2px solid #0ff;
+    color: #0ff;
+    padding: 14px 42px;
+    font-size: 1.1rem;
+    letter-spacing: 0.2em;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+    position: relative;
+    overflow: hidden;
+  }
+  
+  .btn:hover {
+    background: rgba(0,255,255,0.15);
+    box-shadow: 0 0 25px rgba(0,255,255,0.5);
+    text-shadow: 0 0 10px #0ff;
+  }
+  
+  .btn:active {
+    transform: scale(0.97);
+  }
+  
+  .score-display {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 3rem;
+    color: #0f8;
+    text-shadow: 0 0 20px #0f8;
+    margin: 20px 0;
+  }
+  
+  .final-stats {
+    font-size: 0.9rem;
+    color: #8cf;
+    margin: 15px 0 30px;
+    line-height: 1.8;
+  }
+  
+  #instructions {
+    font-size: 0.8rem;
+    color: #6a9;
+    margin-top: 20px;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<div id="gameContainer">
+  <canvas id="c"></canvas>
+  <div id="overlay">
+    <div class="panel" id="startPanel">
+      <h1>SCRAM</h1>
+      <div class="subtitle">2-Minute Power Run</div>
+      <div class="desc">
+        <strong>KEEP THE PLATES SPINNING</strong><br><br>
+        Score only when power is routed to <strong>Score</strong>. Real output = Power Level × Efficiency.<br><br>
+        • <strong>Power Level</strong> (25/50/75/100) — higher = more score, but raises Temperature and lowers Core Stability.<br>
+        • <strong>Cooling</strong> — controls Temperature. Keep temp in the green band (too cold or too hot both hurt).<br>
+        • <strong>Route Power</strong> — Score (points) or Shields (defense). One or the other.<br>
+        • <strong>Core Stability</strong> — keep this HIGH. High Power Level drains it. Drop power to recover. Low stability crushes efficiency.<br><br>
+        Green numbers = healthy. Yellow/red = you’re losing efficiency. Last 2 minutes or melt down.
+      </div>
+      <button class="btn" id="startBtn">START RUN</button>
+      <div id="instructions">
+        Click the switches • Route to Score or Shields<br>
+        Survive 2 minutes — best score wins
+      </div>
+    </div>
+    
+    <div class="panel hidden" id="endPanel">
+      <h1>RUN COMPLETE</h1>
+      <div class="subtitle" id="endSubtitle">Power Transfer Finalized</div>
+      <div class="score-display" id="finalScore">0</div>
+      <div class="final-stats" id="finalStats"></div>
+      <button class="btn" id="restartBtn">RUN AGAIN</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// SCRAM // STELLAR CORE — Vector Reactor Protocol
+// Modern vector-graphics reinterpretation of the 1981 Atari classic
+// ============================================================
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const startPanel = document.getElementById('startPanel');
+const endPanel = document.getElementById('endPanel');
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+
+let W, H, leftW, rightW;
+let dpr = window.devicePixelRatio || 1;
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  leftW = W * 0.52;
+  rightW = W - leftW;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ------------------------------------------------------------
+// GAME STATE
+// ------------------------------------------------------------
+const GAME = {
+  running: false,
+  timeLeft: 120,
+  totalEnergy: 0,       // cumulative net MWh equivalent
+  currentOutput: 0,     // current net power to grid
+  heat: 18,             // 0-100+
+  maxHeat: 100,
+  efficiency: 1.0,      // degrades with damage
+  effectiveEff: 1.0,    // live efficiency after temp + confinement
+  shield: 40,           // 0-100
+  maxShield: 100,
+  reactorThrottle: 75,
+  coolant: 50,
+  confinement: 65,      // not player-controlled — drifts
+  meteorTimer: 18,
+  meteorWarning: false,
+  meteorIncoming: false,
+  meteorImpactTime: 0,
+  lastMeteorDamage: 0,
+  systemsDamaged: 0,
+  message: '',
+  messageTimer: 0,
+  particles: [],
+  flowPhase: 0,
+  shake: 0,
+  flash: 0,
+  highScore: (function() {
+    try {
+      return parseInt(localStorage.getItem('scram_stellar_hs') || '0', 10) || 0;
+    } catch (e) {
+      return 0; // sandboxed / restricted environment
+    }
+  })(),
+};
+
+// Discrete controls — no free sliders
+const LEVELS = [25, 50, 75, 100];
+
+const controls = {
+  // Reactor & Coolant are 4-position switches (index into LEVELS)
+  reactorIndex: 2,      // starts at 75%
+  coolantIndex: 1,      // starts at 50%
+  divertToShield: false, // false = Battery (score), true = Shields
+  // Hit boxes filled every frame
+  reactorBtns: [],      // [{x,y,w,h, level}, ...]
+  coolantBtns: [],
+  divertBattery: { x:0, y:0, w:0, h:0 },
+  divertShield:  { x:0, y:0, w:0, h:0 },
+};
+
+let mouse = { x:0, y:0, down:false };
+
+// ------------------------------------------------------------
+// INPUT
+// ------------------------------------------------------------
+canvas.addEventListener('mousedown', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = e.clientX - rect.left;
+  mouse.y = e.clientY - rect.top;
+  mouse.down = true;
+  handleClick();
+});
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = e.clientX - rect.left;
+  mouse.y = e.clientY - rect.top;
+});
+
+canvas.addEventListener('mouseup', () => { mouse.down = false; });
+canvas.addEventListener('mouseleave', () => { mouse.down = false; });
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = t.clientX - rect.left;
+  mouse.y = t.clientY - rect.top;
+  mouse.down = true;
+  handleClick();
+}, {passive:false});
+
+canvas.addEventListener('touchend', () => { mouse.down = false; });
+
+function hit(box) {
+  return mouse.x >= box.x && mouse.x <= box.x + box.w &&
+         mouse.y >= box.y && mouse.y <= box.y + box.h;
+}
+
+function handleClick() {
+  if (!GAME.running) return;
+
+  // Reactor 4-position switch
+  for (let i = 0; i < controls.reactorBtns.length; i++) {
+    if (hit(controls.reactorBtns[i])) {
+      controls.reactorIndex = i;
+      applyControls();
+      return;
+    }
+  }
+  // Coolant 4-position switch
+  for (let i = 0; i < controls.coolantBtns.length; i++) {
+    if (hit(controls.coolantBtns[i])) {
+      controls.coolantIndex = i;
+      applyControls();
+      return;
+    }
+  }
+  // Binary divert
+  if (hit(controls.divertBattery)) {
+    controls.divertToShield = false;
+    applyControls();
+    return;
+  }
+  if (hit(controls.divertShield)) {
+    controls.divertToShield = true;
+    applyControls();
+    return;
+  }
+}
+
+function applyControls() {
+  GAME.reactorThrottle = LEVELS[controls.reactorIndex];
+  GAME.coolant = LEVELS[controls.coolantIndex];
+  // divertToShield is read directly in physics
+}
+
+// ------------------------------------------------------------
+// GAME LOGIC
+// ------------------------------------------------------------
+function startGame() {
+  Object.assign(GAME, {
+    running: true,
+    timeLeft: 120,
+    totalEnergy: 0,
+    currentOutput: 0,
+    heat: 55,
+    efficiency: 1.0,
+    effectiveEff: 1.0,
+    shield: 55,
+    reactorThrottle: 75,
+    coolant: 50,
+    confinement: 66,
+    meteorTimer: 14 + Math.random() * 6,
+    meteorWarning: false,
+    meteorIncoming: false,
+    systemsDamaged: 0,
+    message: 'REACTOR ONLINE — PUSH FOR SCORE',
+    messageTimer: 2.8,
+    particles: [],
+    flowPhase: 0,
+    shake: 0,
+    flash: 0,
+  });
+  controls.reactorIndex = 2;      // 75%
+  controls.coolantIndex = 1;      // 50%
+  controls.divertToShield = false;
+  overlay.classList.add('hidden');
+  startPanel.classList.add('hidden');
+  endPanel.classList.add('hidden');
+}
+
+function endGame(reason) {
+  GAME.running = false;
+  const score = Math.floor(GAME.totalEnergy);
+  if (score > GAME.highScore) {
+    GAME.highScore = score;
+    try {
+      localStorage.setItem('scram_stellar_hs', score);
+    } catch (e) {
+      // ignore – sandboxed environments block localStorage
+    }
+  }
+  document.getElementById('finalScore').textContent = score.toLocaleString() + ' MWh';
+  document.getElementById('endSubtitle').textContent = reason;
+  const tempNote = GAME.heat >= 100 ? ' (runaway)' : (GAME.heat < 40 ? ' (too cold)' : '');
+  const stabNote = GAME.confinement < 40 ? ' (critically low)' : (GAME.confinement < 55 ? ' (low)' : '');
+  document.getElementById('finalStats').innerHTML = `
+    Final Temperature: ${GAME.heat.toFixed(0)}%${tempNote}<br>
+    Final Core Stability: ${GAME.confinement.toFixed(0)}%${stabNote}<br>
+    Shield breaches: ${GAME.systemsDamaged}<br>
+    Best this session: ${GAME.highScore.toLocaleString()} MWh
+  `;
+  endPanel.classList.remove('hidden');
+  overlay.classList.remove('hidden');
+}
+
+function spawnMeteor() {
+  GAME.meteorWarning = true;
+  GAME.meteorIncoming = true;
+  GAME.meteorImpactTime = 2.4 + Math.random() * 1.1;
+  GAME.message = '⚠ DEBRIS INCOMING — ROUTE POWER TO SHIELDS';
+  GAME.messageTimer = 3.0;
+}
+
+function resolveMeteor() {
+  GAME.meteorWarning = false;
+  GAME.meteorIncoming = false;
+  const strength = 26 + Math.random() * 22 + GAME.systemsDamaged * 4;
+  const absorbed = Math.min(GAME.shield, strength);
+  const breach = strength - absorbed;
+  GAME.shield = Math.max(0, GAME.shield - absorbed * 0.9);
+  GAME.shake = 14 + breach * 0.5;
+  GAME.flash = 0.7;
+  
+  if (breach > 6) {
+    GAME.systemsDamaged++;
+    GAME.efficiency = Math.max(0.30, GAME.efficiency - 0.09 - breach * 0.003);
+    GAME.heat += 15 + breach * 0.4;
+    GAME.lastMeteorDamage = breach;
+    GAME.message = `✖ SHIELD BREACH — permanent efficiency loss + heat spike`;
+    GAME.messageTimer = 3.5;
+    for (let i = 0; i < 20; i++) {
+      GAME.particles.push({
+        x: leftW * 0.35 + (Math.random() - 0.5) * 90,
+        y: H * 0.45 + (Math.random() - 0.5) * 70,
+        vx: (Math.random() - 0.5) * 7,
+        vy: (Math.random() - 0.5) * 7,
+        life: 1.0 + Math.random() * 0.8,
+        color: `hsl(${8 + Math.random() * 25},100%,55%)`
+      });
+    }
+  } else {
+    GAME.message = '✓ SHIELDS HELD';
+    GAME.messageTimer = 1.8;
+  }
+  
+  // Next wave — tighter as damage increases
+  GAME.meteorTimer = 11 + Math.random() * 8 - GAME.systemsDamaged * 0.9;
+}
+
+function update(dt) {
+  if (!GAME.running) return;
+  
+  GAME.timeLeft -= dt;
+  if (GAME.timeLeft <= 0) {
+    GAME.timeLeft = 0;
+    endGame('TIME UP — You survived the full run');
+    return;
+  }
+  
+  GAME.flowPhase += dt * 2.8;
+  if (GAME.messageTimer > 0) GAME.messageTimer -= dt;
+  if (GAME.shake > 0) GAME.shake *= 0.87;
+  if (GAME.flash > 0) GAME.flash -= dt * 2.0;
+  
+  // Physics — discrete switches, fast confinement, temperature sweet-spot
+  const throttle = GAME.reactorThrottle;
+  const cool = GAME.coolant;
+  let conf = GAME.confinement;
+
+  // Core Stability: HIGHER IS BETTER
+  // High Power Level drains it. Drop power to recover.
+  if (throttle >= 100) {
+    conf -= 12.0 * dt;
+  } else if (throttle >= 75) {
+    conf -= 4.5 * dt;
+  } else if (throttle <= 25) {
+    conf += 11.0 * dt;
+  } else { // 50%
+    conf += 7.0 * dt;
+  }
+  if (GAME.heat > 80) conf -= (GAME.heat - 80) * 0.05 * dt;
+  conf = Math.max(8, Math.min(100, conf));
+  GAME.confinement = conf;
+
+  // Heat — slightly gentler so players have time to learn
+  const heatGen = (throttle / 100) * 1.85 * (1 + (1 - GAME.efficiency) * 0.35);
+  const heatCool = (cool / 100) * 2.35 * (0.75 + GAME.efficiency * 0.25);
+  GAME.heat += (heatGen - heatCool) * dt * 12.5;
+  GAME.heat = Math.max(8, Math.min(120, GAME.heat));
+
+  // TEMPERATURE SWEET SPOT (this is why you don't just max coolant)
+  // Ideal band ~48–72. Too cold = sluggish reaction. Too hot = thermal stress.
+  let heatPenalty = 1;
+  if (GAME.heat < 48) {
+    // too cold — efficiency falls
+    heatPenalty = 0.40 + (GAME.heat / 48) * 0.60;
+    if (GAME.heat < 32) {
+      GAME.message = '⚠ TOO COLD — LOWER COOLING OR RAISE POWER';
+      GAME.messageTimer = 1.6;
+    }
+  } else if (GAME.heat > 72) {
+    heatPenalty = 1 - (GAME.heat - 72) / 55;
+    if (GAME.heat > 88) {
+      GAME.message = '⚠ TOO HOT — RAISE COOLING OR DROP POWER';
+      GAME.messageTimer = 1.6;
+    }
+  }
+  if (GAME.heat >= 115) {
+    endGame('MELTDOWN — Temperature ran away');
+    return;
+  }
+
+  // Core Stability: higher is better. Below ~55 efficiency falls; critical below ~35.
+  let confPenalty = 1;
+  if (conf < 55) {
+    confPenalty = 0.25 + (conf / 55) * 0.75;
+  }
+  if (conf < 35) {
+    GAME.message = '⚠ CORE STABILITY LOW — DROP POWER LEVEL TO RECOVER';
+    GAME.messageTimer = 1.8;
+  }
+
+  // Final efficiency = base damage × temperature band × stability
+  const effectiveEff = GAME.efficiency * Math.max(0.12, heatPenalty) * Math.max(0.12, confPenalty);
+  GAME.effectiveEff = effectiveEff;
+  // Real power the plant is actually producing
+  const rawPower = (throttle / 100) * 1200 * effectiveEff;
+
+  // Binary divert: all power to Battery (score) OR all to Shields
+  let toGrid = 0;
+  let toShields = 0;
+  if (controls.divertToShield) {
+    toShields = rawPower;
+  } else {
+    toGrid = rawPower;
+  }
+
+  GAME.currentOutput = toGrid;
+  GAME.totalEnergy += toGrid * dt * 0.52;
+
+  // Shields: constant small drain (micro-debris) + slow charge when diverted
+  // Charge is deliberately slow so choosing Shields is a real commitment
+  const continuousDrain = 6.2 * dt;               // always ticking from micro-debris
+  const waveDrain = GAME.meteorWarning ? 5.5 * dt : 0;
+  const shieldCharge = controls.divertToShield ? (toShields / 220) * dt * 11 : 0;
+  GAME.shield = Math.min(GAME.maxShield, Math.max(0, GAME.shield + shieldCharge - continuousDrain - waveDrain));
+  
+  // Meteor waves
+  if (!GAME.meteorIncoming) {
+    GAME.meteorTimer -= dt;
+    if (GAME.meteorTimer <= 0) {
+      spawnMeteor();
+    }
+  } else {
+    GAME.meteorImpactTime -= dt;
+    if (GAME.meteorImpactTime <= 0) {
+      resolveMeteor();
+    }
+  }
+  
+  // Particles
+  for (let i = GAME.particles.length - 1; i >= 0; i--) {
+    const p = GAME.particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life -= dt;
+    if (p.life <= 0) GAME.particles.splice(i, 1);
+  }
+}
+
+// ------------------------------------------------------------
+// RENDERING — VECTOR STYLE
+// ------------------------------------------------------------
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  
+  // Background grid / starfield subtle
+  ctx.fillStyle = '#02050c';
+  ctx.fillRect(0, 0, W, H);
+  
+  // Subtle scanlines
+  ctx.strokeStyle = 'rgba(0,40,60,0.15)';
+  ctx.lineWidth = 1;
+  for (let y = 0; y < H; y += 4) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+  
+  // Shake
+  ctx.save();
+  if (GAME.shake > 0.5) {
+    ctx.translate((Math.random()-0.5)*GAME.shake, (Math.random()-0.5)*GAME.shake);
+  }
+  
+  // Flash overlay
+  if (GAME.flash > 0) {
+    ctx.fillStyle = `rgba(255,80,40,${GAME.flash * 0.35})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  
+  drawLeftSchematic();
+  drawRightPanel();
+  drawDivider();
+  
+  ctx.restore();
+  
+  // Top HUD bar
+  drawTopBar();
+}
+
+function drawDivider() {
+  const x = leftW;
+  ctx.strokeStyle = '#0af';
+  ctx.lineWidth = 2;
+  ctx.shadowColor = '#0ff';
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.moveTo(x, 0);
+  ctx.lineTo(x, H);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  
+  // Decorative ticks
+  for (let y = 30; y < H; y += 40) {
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y);
+    ctx.lineTo(x + 6, y);
+    ctx.stroke();
+  }
+}
+
+function drawTopBar() {
+  // Time + Score
+  ctx.font = '700 18px Orbitron, sans-serif';
+  ctx.fillStyle = '#0ff';
+  ctx.textAlign = 'left';
+  ctx.fillText('SCRAM  //  POWER RUN', 18, 28);
+  
+  ctx.font = '14px Share Tech Mono';
+  ctx.fillStyle = '#6cf';
+  ctx.fillText('2-MINUTE ARCADE PROTOCOL', 18, 48);
+  
+  // Timer
+  const mins = Math.floor(GAME.timeLeft / 60);
+  const secs = Math.floor(GAME.timeLeft % 60);
+  const timeStr = `${mins}:${secs.toString().padStart(2,'0')}`;
+  ctx.font = '700 28px Orbitron';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = GAME.timeLeft < 20 ? '#f44' : '#0ff';
+  ctx.shadowColor = GAME.timeLeft < 20 ? '#f00' : '#0ff';
+  ctx.shadowBlur = 10;
+  ctx.fillText(timeStr, W/2, 36);
+  ctx.shadowBlur = 0;
+  
+  // Energy total
+  ctx.textAlign = 'right';
+  ctx.font = '700 22px Orbitron';
+  ctx.fillStyle = '#0f8';
+  ctx.shadowColor = '#0f8';
+  ctx.shadowBlur = 8;
+  ctx.fillText(Math.floor(GAME.totalEnergy).toLocaleString() + ' MWh', W - 20, 32);
+  ctx.shadowBlur = 0;
+  ctx.font = '12px Share Tech Mono';
+  ctx.fillStyle = '#4a8';
+  ctx.fillText('NET ENERGY TRANSFERRED', W - 20, 50);
+}
+
+function drawLeftSchematic() {
+  const cx = leftW * 0.48;
+  const cy = H * 0.48;
+  
+  // Outer ship / plant frame (geometric)
+  ctx.strokeStyle = '#1a6a8a';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  // Stylized reactor vessel outline
+  ctx.moveTo(cx - 160, cy - 180);
+  ctx.lineTo(cx + 140, cy - 180);
+  ctx.lineTo(cx + 170, cy - 100);
+  ctx.lineTo(cx + 170, cy + 120);
+  ctx.lineTo(cx + 100, cy + 200);
+  ctx.lineTo(cx - 100, cy + 200);
+  ctx.lineTo(cx - 170, cy + 100);
+  ctx.lineTo(cx - 170, cy - 80);
+  ctx.closePath();
+  ctx.stroke();
+  
+  // Inner structure lines
+  ctx.strokeStyle = '#0a3a4a';
+  ctx.beginPath();
+  ctx.rect(cx - 130, cy - 150, 260, 300);
+  ctx.stroke();
+  
+  // === REACTOR CORE ===
+  const coreR = 48 + Math.sin(GAME.flowPhase * 1.5) * 3;
+  const heatNorm = Math.min(1, GAME.heat / 100);
+  const coreHue = 180 - heatNorm * 160; // cyan -> red
+  
+  // Outer glow rings
+  for (let i = 3; i >= 0; i--) {
+    ctx.beginPath();
+    ctx.arc(cx, cy - 20, coreR + i * 12, 0, Math.PI * 2);
+    ctx.strokeStyle = `hsla(${coreHue}, 100%, 50%, ${0.15 - i*0.03})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  
+  // Core body
+  ctx.beginPath();
+  ctx.arc(cx, cy - 20, coreR, 0, Math.PI * 2);
+  ctx.strokeStyle = `hsl(${coreHue}, 100%, 60%)`;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = `hsl(${coreHue}, 100%, 50%)`;
+  ctx.shadowBlur = 20 + heatNorm * 30;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  
+  // Inner hex
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 - Math.PI / 2 + GAME.flowPhase * 0.3;
+    const r = coreR * 0.55;
+    const x = cx + Math.cos(a) * r;
+    const y = cy - 20 + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = `hsl(${coreHue}, 90%, 70%)`;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  
+  // Core label
+  ctx.font = '11px Share Tech Mono';
+  ctx.fillStyle = `hsl(${coreHue}, 80%, 70%)`;
+  ctx.textAlign = 'center';
+  ctx.fillText('REACTOR CORE', cx, cy - 20 + coreR + 18);
+  ctx.fillText(`TEMP ${GAME.heat.toFixed(0)}%`, cx, cy - 20 + coreR + 32);
+  
+  // === COOLANT LOOPS (vector pipes) ===
+  drawCoolantLoop(cx, cy, true);  // primary
+  drawCoolantLoop(cx, cy, false); // secondary-ish
+  
+  // === SHIELD MATRIX VISUAL ===
+  const shieldNorm = GAME.shield / 100;
+  if (shieldNorm > 0.05) {
+    ctx.strokeStyle = `hsla(190, 100%, 60%, ${0.25 + shieldNorm * 0.5})`;
+    ctx.lineWidth = 2 + shieldNorm * 3;
+    ctx.shadowColor = '#0ff';
+    ctx.shadowBlur = 8 + shieldNorm * 15;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 10, 190 + shieldNorm * 15, 230 + shieldNorm * 20, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // Second layer
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 10, 175 + shieldNorm * 10, 210 + shieldNorm * 15, 0, 0.3, Math.PI * 2 - 0.3);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+  
+  // Shield status text
+  ctx.font = 'bold 13px Orbitron';
+  ctx.fillStyle = shieldNorm > 0.35 ? '#0ff' : (shieldNorm > 0.15 ? '#fa0' : '#f44');
+  ctx.textAlign = 'center';
+  ctx.fillText(`SHIELDS  ${GAME.shield.toFixed(0)}%`, cx, cy + 250);
+  const confL = GAME.confinement;
+  const confLCol = confL >= 55 ? '#0f8' : (confL < 35 ? '#f44' : '#fa0');
+  ctx.fillStyle = confLCol;
+  ctx.fillText(`STABILITY  ${confL.toFixed(0)}%`, cx, cy + 268);
+  
+  // === POWER BUS / OUTPUT INDICATOR ===
+  const outH = Math.min(160, GAME.currentOutput / 6);
+  ctx.strokeStyle = '#0a8';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(cx + 195, cy - 80, 28, 170);
+  ctx.fillStyle = `rgba(0,255,180,0.7)`;
+  ctx.fillRect(cx + 197, cy + 88 - outH, 24, outH);
+  
+  ctx.font = '10px Share Tech Mono';
+  ctx.fillStyle = '#0f8';
+  ctx.textAlign = 'left';
+  ctx.fillText('TO SCORE', cx + 195, cy - 90);
+  ctx.fillText(Math.floor(GAME.currentOutput) + ' MW', cx + 195, cy + 110);
+  
+  // Efficiency + damage
+  ctx.fillStyle = '#8af';
+  ctx.fillText(`EFF ${((GAME.effectiveEff || 1)*100).toFixed(0)}%`, cx - 200, cy + 230);
+  if (GAME.systemsDamaged > 0) {
+    ctx.fillStyle = '#f66';
+    ctx.fillText(`DMG ×${GAME.systemsDamaged}`, cx - 200, cy + 248);
+  }
+  
+  // Meteor warning visual
+  if (GAME.meteorIncoming) {
+    const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 120);
+    ctx.strokeStyle = `rgba(255,80,40,${0.4 + pulse*0.5})`;
+    ctx.lineWidth = 3;
+    ctx.shadowColor = '#f40';
+    ctx.shadowBlur = 20;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 20, 130 + pulse * 20, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    
+    ctx.font = 'bold 16px Orbitron';
+    ctx.fillStyle = `rgba(255,100,50,${0.7+pulse*0.3})`;
+    ctx.textAlign = 'center';
+    ctx.fillText('INCOMING', cx, cy - 160);
+  }
+  
+  // Particles (sparks)
+  for (const p of GAME.particles) {
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 2.5, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  
+  // Message banner
+  if (GAME.messageTimer > 0 && GAME.message) {
+    const alpha = Math.min(1, GAME.messageTimer * 2);
+    ctx.fillStyle = `rgba(0,10,20,${0.75 * alpha})`;
+    ctx.fillRect(20, H - 70, leftW - 40, 42);
+    ctx.strokeStyle = `rgba(0,200,255,${alpha})`;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(20, H - 70, leftW - 40, 42);
+    ctx.font = '13px Share Tech Mono';
+    ctx.fillStyle = `rgba(0,255,255,${alpha})`;
+    ctx.textAlign = 'center';
+    ctx.fillText(GAME.message, leftW / 2, H - 44);
+  }
+}
+
+function drawCoolantLoop(cx, cy, primary) {
+  const phase = GAME.flowPhase * (primary ? 1 : 1.3);
+  const flow = GAME.coolant / 100;
+  ctx.lineWidth = primary ? 4 : 2.5;
+  ctx.strokeStyle = primary ? 
+    `rgba(0,180,255,${0.35 + flow * 0.5})` : 
+    `rgba(0,255,200,${0.25 + flow * 0.4})`;
+  
+  // Animated dashed flow
+  ctx.setLineDash([8, 12]);
+  ctx.lineDashOffset = -phase * 30 * (0.3 + flow);
+  
+  ctx.beginPath();
+  if (primary) {
+    // Left loop
+    ctx.moveTo(cx - 50, cy - 20);
+    ctx.bezierCurveTo(cx - 140, cy - 90, cx - 150, cy + 40, cx - 60, cy + 90);
+    ctx.bezierCurveTo(cx - 20, cy + 130, cx + 30, cy + 100, cx + 40, cy + 50);
+  } else {
+    // Right loop
+    ctx.moveTo(cx + 50, cy - 20);
+    ctx.bezierCurveTo(cx + 130, cy - 70, cx + 145, cy + 30, cx + 70, cy + 95);
+    ctx.bezierCurveTo(cx + 30, cy + 140, cx - 20, cy + 110, cx - 30, cy + 50);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawRightPanel() {
+  const px = leftW + 20;
+  const pw = rightW - 40;
+  
+  // Panel background frame
+  ctx.strokeStyle = '#0a5a7a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(px, 70, pw, H - 100);
+  
+  // Corner accents
+  const corner = 18;
+  ctx.strokeStyle = '#0ff';
+  ctx.lineWidth = 2;
+  // top-left
+  ctx.beginPath();
+  ctx.moveTo(px, 70 + corner); ctx.lineTo(px, 70); ctx.lineTo(px + corner, 70); ctx.stroke();
+  // top-right
+  ctx.beginPath();
+  ctx.moveTo(px + pw - corner, 70); ctx.lineTo(px + pw, 70); ctx.lineTo(px + pw, 70 + corner); ctx.stroke();
+  // bottom-left
+  ctx.beginPath();
+  ctx.moveTo(px, H - 30 - corner); ctx.lineTo(px, H - 30); ctx.lineTo(px + corner, H - 30); ctx.stroke();
+  // bottom-right
+  ctx.beginPath();
+  ctx.moveTo(px + pw - corner, H - 30); ctx.lineTo(px + pw, H - 30); ctx.lineTo(px + pw, H - 30 - corner); ctx.stroke();
+  
+  // Title
+  ctx.font = '700 14px Orbitron';
+  ctx.fillStyle = '#0ff';
+  ctx.textAlign = 'center';
+  ctx.fillText('REACTOR CONTROLS', leftW + rightW/2, 95);
+
+  // ---- REACTOR 4-position switch ----
+  let y = 130;
+  ctx.font = '11px Share Tech Mono';
+  ctx.fillStyle = '#8cf';
+  ctx.textAlign = 'left';
+  ctx.fillText('POWER LEVEL', px + 18, y);
+  y += 12;
+  controls.reactorBtns = [];
+  const btnW = (pw - 50) / 4;
+  const btnH = 36;
+  LEVELS.forEach((lv, i) => {
+    const bx = px + 18 + i * (btnW + 4);
+    const by = y;
+    controls.reactorBtns.push({ x: bx, y: by, w: btnW, h: btnH, level: lv });
+    const active = controls.reactorIndex === i;
+    ctx.strokeStyle = active ? '#0ff' : '#245';
+    ctx.lineWidth = active ? 2 : 1;
+    ctx.shadowColor = active ? '#0ff' : 'transparent';
+    ctx.shadowBlur = active ? 8 : 0;
+    ctx.strokeRect(bx, by, btnW, btnH);
+    ctx.shadowBlur = 0;
+    if (active) {
+      ctx.fillStyle = 'rgba(0,255,255,0.15)';
+      ctx.fillRect(bx, by, btnW, btnH);
+    }
+    ctx.font = 'bold 14px Orbitron';
+    ctx.fillStyle = active ? '#0ff' : '#567';
+    ctx.textAlign = 'center';
+    ctx.fillText(lv + '%', bx + btnW/2, by + 24);
+  });
+
+  // ---- COOLANT 4-position switch ----
+  y += btnH + 28;
+  ctx.font = '11px Share Tech Mono';
+  ctx.fillStyle = '#8cf';
+  ctx.textAlign = 'left';
+  ctx.fillText('COOLING', px + 18, y);
+  y += 12;
+  controls.coolantBtns = [];
+  LEVELS.forEach((lv, i) => {
+    const bx = px + 18 + i * (btnW + 4);
+    const by = y;
+    controls.coolantBtns.push({ x: bx, y: by, w: btnW, h: btnH, level: lv });
+    const active = controls.coolantIndex === i;
+    ctx.strokeStyle = active ? '#0f8' : '#245';
+    ctx.lineWidth = active ? 2 : 1;
+    ctx.shadowColor = active ? '#0f8' : 'transparent';
+    ctx.shadowBlur = active ? 8 : 0;
+    ctx.strokeRect(bx, by, btnW, btnH);
+    ctx.shadowBlur = 0;
+    if (active) {
+      ctx.fillStyle = 'rgba(0,255,140,0.15)';
+      ctx.fillRect(bx, by, btnW, btnH);
+    }
+    ctx.font = 'bold 14px Orbitron';
+    ctx.fillStyle = active ? '#0f8' : '#567';
+    ctx.textAlign = 'center';
+    ctx.fillText(lv + '%', bx + btnW/2, by + 24);
+  });
+
+  // ---- BINARY DIVERT ----
+  y += btnH + 28;
+  ctx.font = '11px Share Tech Mono';
+  ctx.fillStyle = '#8cf';
+  ctx.textAlign = 'left';
+  ctx.fillText('ROUTE POWER', px + 18, y);
+  y += 12;
+  const halfW = (pw - 44) / 2;
+  // Battery (score)
+  controls.divertBattery = { x: px + 18, y: y, w: halfW, h: 42 };
+  const batActive = !controls.divertToShield;
+  ctx.strokeStyle = batActive ? '#0f8' : '#245';
+  ctx.lineWidth = batActive ? 2 : 1;
+  ctx.shadowColor = batActive ? '#0f8' : 'transparent';
+  ctx.shadowBlur = batActive ? 10 : 0;
+  ctx.strokeRect(px + 18, y, halfW, 42);
+  ctx.shadowBlur = 0;
+  if (batActive) {
+    ctx.fillStyle = 'rgba(0,255,140,0.12)';
+    ctx.fillRect(px + 18, y, halfW, 42);
+  }
+  ctx.font = 'bold 13px Orbitron';
+  ctx.fillStyle = batActive ? '#0f8' : '#567';
+  ctx.textAlign = 'center';
+  ctx.fillText('SCORE', px + 18 + halfW/2, y + 18);
+  ctx.font = '10px Share Tech Mono';
+  ctx.fillText('(POINTS)', px + 18 + halfW/2, y + 33);
+
+  // Shield
+  controls.divertShield = { x: px + 26 + halfW, y: y, w: halfW, h: 42 };
+  const shActive = controls.divertToShield;
+  ctx.strokeStyle = shActive ? '#f0f' : '#245';
+  ctx.lineWidth = shActive ? 2 : 1;
+  ctx.shadowColor = shActive ? '#f0f' : 'transparent';
+  ctx.shadowBlur = shActive ? 10 : 0;
+  ctx.strokeRect(px + 26 + halfW, y, halfW, 42);
+  ctx.shadowBlur = 0;
+  if (shActive) {
+    ctx.fillStyle = 'rgba(255,0,255,0.12)';
+    ctx.fillRect(px + 26 + halfW, y, halfW, 42);
+  }
+  ctx.font = 'bold 13px Orbitron';
+  ctx.fillStyle = shActive ? '#f0f' : '#567';
+  ctx.fillText('SHIELDS', px + 26 + halfW + halfW/2, y + 18);
+  ctx.font = '10px Share Tech Mono';
+  ctx.fillText('(DEFENSE)', px + 26 + halfW + halfW/2, y + 33);
+
+  // ---- STATUS READOUTS ----
+  y += 70;
+  ctx.font = '11px Share Tech Mono';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6af';
+  ctx.fillText('TEMPERATURE', px + 18, y);
+  ctx.fillText('CORE STABILITY', px + 18, y + 24);
+  ctx.fillText('SHIELDS', px + 18, y + 48);
+  ctx.fillText('TO SCORE', px + 18, y + 72);
+
+  ctx.textAlign = 'right';
+  ctx.font = 'bold 14px Orbitron';
+  const tCol = (GAME.heat >= 48 && GAME.heat <= 72) ? '#0f8' : (GAME.heat < 30 || GAME.heat > 90 ? '#f44' : '#fa0');
+  ctx.fillStyle = tCol;
+  ctx.fillText(GAME.heat.toFixed(0) + '%', px + pw - 18, y);
+
+  const conf = GAME.confinement;
+  const confCol = conf >= 55 ? '#0f8' : (conf < 35 ? '#f44' : '#fa0');
+  ctx.fillStyle = confCol;
+  ctx.fillText(conf.toFixed(0) + '%', px + pw - 18, y + 24);
+
+  ctx.fillStyle = GAME.shield > 28 ? '#0ff' : '#f84';
+  ctx.fillText(GAME.shield.toFixed(0) + '%', px + pw - 18, y + 48);
+
+  ctx.fillStyle = controls.divertToShield ? '#567' : '#0f8';
+  ctx.fillText(Math.floor(GAME.currentOutput) + ' MW', px + pw - 18, y + 72);
+  
+  // Help
+  ctx.font = '10px Share Tech Mono';
+  ctx.fillStyle = '#456';
+  ctx.textAlign = 'center';
+  ctx.fillText('CLICK SWITCHES TO ADJUST', leftW + rightW/2, H - 28);
+}
+
+// ------------------------------------------------------------
+// MAIN LOOP
+// ------------------------------------------------------------
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// UI buttons
+startBtn.addEventListener('click', startGame);
+restartBtn.addEventListener('click', () => {
+  endPanel.classList.add('hidden');
+  startPanel.classList.remove('hidden');
+});
+
+</script>
+</body>
+</html>
