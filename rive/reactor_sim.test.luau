@@ -4,237 +4,228 @@
 --
 --   luau rive/reactor_sim.test.luau
 --
--- This loads the REAL script that gets pasted into Rive, stubs out the small bit
--- of Rive it touches (a view model with numbers, booleans and triggers), and plays
--- it with scripted strategies. It checks two things:
+-- Loads the REAL script that gets pasted into Rive, stubs the small bit of Rive it
+-- touches, and plays it with scripted strategies.
 --
---   1. The script runs at all -- no syntax or runtime errors.
---   2. The balance behaves as intended: doing nothing fails, each layer of skill
---      pays off, and maximum power cannot be held indefinitely.
---
--- Run this after changing any tunable in reactor_sim.luau.
+-- The checks that matter are the ones that catch a collapsed game loop:
+--   * You must not be able to win by parking the cooling switch.
+--   * You must not be able to win by parking the power switch.
+--   * You must not be able to win by never touching anything.
+--   * Sitting at low power must be POOR, not a safe way to ignore debris.
+--   * Playing well must beat playing safe by a wide margin.
 
 -- ---------------------------------------------------------------------------
 -- Minimal fake of the Rive pieces the script uses
 -- ---------------------------------------------------------------------------
-local function makeProperty(value: any)
-	return { value = value, listeners = {} }
-end
-
-local function makeTrigger(name: string, log: { [string]: number })
-	local trigger = { name = name }
-	function trigger.fire()
-		log[name] = (log[name] or 0) + 1
-	end
-	function trigger.addListener(_self: any, anchor: any, callback: any)
-		-- addListener(self, callback) -- the two-argument form the script uses.
-		trigger.anchor = anchor
-		trigger.callback = callback
-	end
-	return trigger
-end
-
-type Harness = {
-	numbers: { [string]: any },
-	booleans: { [string]: any },
-	triggers: { [string]: any },
-	fired: { [string]: number },
-	context: any,
+local NUMBER_PROPERTIES = {
+	"powerIndex", "coolingIndex", "temperature", "temperatureDrift", "heatBonus",
+	"coolant", "coolantDrift", "coolingCapacity", "outputMW", "score", "shield",
+	"shieldRequired", "waveProximity", "damageCount", "timeLeft", "lastScore",
+	"bestScore", "best1", "best2", "best3", "lastRank", "runsPlayed",
 }
+local BOOLEAN_PROPERTIES = { "routeToShields", "dangerZone", "coolantDry", "waveInbound", "running" }
+local TRIGGER_PROPERTIES = { "breach", "shieldHeld", "meltdown", "runEnded", "newRecord", "startRun" }
 
-local function makeHarness(): Harness
-	local numbers: { [string]: any } = {}
-	local booleans: { [string]: any } = {}
-	local triggers: { [string]: any } = {}
-	local fired: { [string]: number } = {}
-
-	for _, name in
-		{
-			"powerIndex",
-			"coolingIndex",
-			"temperature",
-			"temperatureDrift",
-			"shield",
-			"shieldRequired",
-			"score",
-			"timeLeft",
-			"efficiency",
-			"damageCount",
-			"outputMW",
-			"waveProximity",
-		}
-	do
-		numbers[name] = makeProperty(0)
+local function makeHarness()
+	local numbers, booleans, triggers, fired = {}, {}, {}, {}
+	for _, name in NUMBER_PROPERTIES do
+		numbers[name] = { value = 0 }
 	end
-	for _, name in { "routeToShields", "inBand", "waveInbound", "running" } do
-		booleans[name] = makeProperty(false)
+	for _, name in BOOLEAN_PROPERTIES do
+		booleans[name] = { value = false }
 	end
-	for _, name in { "breach", "shieldHeld", "meltdown", "runEnded", "startRun" } do
-		triggers[name] = makeTrigger(name, fired)
+	for _, name in TRIGGER_PROPERTIES do
+		local trigger = { name = name }
+		function trigger.fire()
+			fired[name] = (fired[name] or 0) + 1
+		end
+		function trigger.addListener(_self, anchor, callback)
+			trigger.anchor, trigger.callback = anchor, callback
+		end
+		triggers[name] = trigger
 	end
 
 	local viewModel = {}
-	function viewModel.getNumber(_self: any, name: string)
+	function viewModel.getNumber(_self, name)
 		return numbers[name]
 	end
-	function viewModel.getBoolean(_self: any, name: string)
+	function viewModel.getBoolean(_self, name)
 		return booleans[name]
 	end
-	function viewModel.getTrigger(_self: any, name: string)
+	function viewModel.getTrigger(_self, name)
 		return triggers[name]
 	end
 
 	local context = {}
-	function context.viewModel(_self: any)
+	function context.viewModel(_self)
 		return viewModel
 	end
 
-	return {
-		numbers = numbers,
-		booleans = booleans,
-		triggers = triggers,
-		fired = fired,
-		context = context,
-	}
+	return { numbers = numbers, booleans = booleans, triggers = triggers, fired = fired, context = context }
 end
 
--- ---------------------------------------------------------------------------
--- Load the real script
--- ---------------------------------------------------------------------------
 local factory = require("./reactor_sim")
 
 local POWER_INDEX = { [25] = 0, [50] = 1, [75] = 2, [100] = 3 }
-local COOLING_INDEX = { [25] = 0, [50] = 1, [75] = 2, [100] = 3 }
+local COOLING_INDEX = { [0] = 0, [33] = 1, [66] = 2, [100] = 3 }
 
--- Play one full run under a strategy. The strategy is handed the published meter
--- values -- exactly what a human player can see -- and returns switch positions.
-local function playRun(strategy: any, seed: number, overrides: any)
+-- Play one full run. The strategy only sees what a human player can see on screen.
+local function playRun(strategy, seed)
 	local harness = makeHarness()
 	local node = factory()
-
-	if overrides then
-		for key, value in overrides do
-			node[key] = value
-		end
-	end
 	node.randomSeed = seed
-
 	node.init(node, harness.context)
 
 	local frame = 1 / 60
-	local guard = 0
-	local meltdown = false
+	local guard, hotFrames = 0, 0
+	local powerChanges, coolingChanges = 0, 0
+	local lastPower, lastCooling = -1, -1
 
-	while harness.booleans.running.value and guard < 60 * 200 do
+	while harness.booleans.running.value and guard < 60 * 300 do
 		local view = {
 			temperature = harness.numbers.temperature.value,
+			coolant = harness.numbers.coolant.value,
+			coolantDry = harness.booleans.coolantDry.value,
 			shield = harness.numbers.shield.value,
 			shieldRequired = harness.numbers.shieldRequired.value,
-			timeLeft = harness.numbers.timeLeft.value,
 			waveInbound = harness.booleans.waveInbound.value,
-			damageCount = harness.numbers.damageCount.value,
+			coolingCapacity = harness.numbers.coolingCapacity.value,
+			timeLeft = harness.numbers.timeLeft.value,
 		}
 		local power, cooling, route = strategy(view)
+		if power ~= lastPower then
+			powerChanges += 1
+			lastPower = power
+		end
+		if cooling ~= lastCooling then
+			coolingChanges += 1
+			lastCooling = cooling
+		end
 		harness.numbers.powerIndex.value = POWER_INDEX[power]
 		harness.numbers.coolingIndex.value = COOLING_INDEX[cooling]
 		harness.booleans.routeToShields.value = route
 
 		node.advance(node, frame)
+		if harness.numbers.temperature.value >= 80 then
+			hotFrames += 1
+		end
 		guard += 1
-	end
-
-	if (harness.fired.meltdown or 0) > 0 then
-		meltdown = true
 	end
 
 	return {
 		score = harness.numbers.score.value,
-		temperature = harness.numbers.temperature.value,
 		breaches = harness.numbers.damageCount.value,
-		efficiency = harness.numbers.efficiency.value,
 		timeLeft = harness.numbers.timeLeft.value,
-		meltdown = meltdown,
+		meltdown = (harness.fired.meltdown or 0) > 0,
 		frames = guard,
+		hotFraction = if guard > 0 then hotFrames / guard else 0,
+		powerChanges = powerChanges,
+		coolingChanges = coolingChanges,
 	}
 end
 
-local function average(strategy: any, runs: number, overrides: any)
-	local totalScore = 0
-	local totalBreaches = 0
-	local meltdowns = 0
-	for i = 1, runs do
-		local result = playRun(strategy, 1000 + i * 7717, overrides)
-		totalScore += result.score
-		totalBreaches += result.breaches
-		if result.meltdown then
-			meltdowns += 1
+local RUNS = 25
+
+local function average(strategy)
+	local score, breaches, melt, hot, pc, cc = 0, 0, 0, 0, 0, 0
+	for i = 1, RUNS do
+		local r = playRun(strategy, 1000 + i * 7717)
+		score += r.score
+		breaches += r.breaches
+		hot += r.hotFraction
+		pc += r.powerChanges
+		cc += r.coolingChanges
+		if r.meltdown then
+			melt += 1
 		end
 	end
 	return {
-		score = totalScore / runs,
-		breaches = totalBreaches / runs,
-		meltdowns = meltdowns,
-		runs = runs,
+		score = score / RUNS,
+		breaches = breaches / RUNS,
+		meltdowns = melt,
+		hotFraction = hot / RUNS,
+		powerChanges = pc / RUNS,
+		coolingChanges = cc / RUNS,
 	}
 end
 
 -- ---------------------------------------------------------------------------
--- Strategies. Each one only uses information the player can actually see.
+-- Strategies
 -- ---------------------------------------------------------------------------
 
--- Bang-bang cooling: shove cooling up when hot, down when cold.
-local function coolingFor(temperature: number, state: any): number
-	if temperature > 68 then
-		state.cooling = 100
-	elseif temperature < 52 then
-		state.cooling = 25
-	end
-	return state.cooling
-end
-
-local function neverTouch()
-	return function(_view: any)
-		return 50, 50, false
-	end
-end
-
-local function makeStrategy(pickPower: any, useShields: boolean)
-	local state = { cooling = 50 }
-	return function(view: any)
-		local cooling = coolingFor(view.temperature, state)
-		local power = pickPower(view)
-		local route = false
-		-- Top up shields only when a wave is inbound and we are short of what it
-		-- needs. Charging scales with output, so spin up while charging.
+-- Shared shield behaviour: top up only when a wave is inbound and we are short.
+local function withShields(pick, useShields)
+	return function(view)
+		local power, cooling = pick(view)
 		if useShields and view.waveInbound and view.shield < view.shieldRequired + 4 then
-			route = true
-			power = 100
+			return power, cooling, true
 		end
-		return power, cooling, route
+		return power, cooling, false
 	end
 end
 
-local function flatPower(level: number)
-	return function(_view: any)
-		return level
+-- Both switches set once and never touched.
+local function static(power, cooling)
+	return function()
+		return power, cooling
 	end
 end
 
-local function burstPower(burstBelow: number, cruise: number)
-	return function(view: any)
-		if view.temperature < burstBelow then
-			return 100
+-- Cooling parked; only power is used to manage temperature.
+local function pinnedCooling(cooling, hotAt)
+	return function(view)
+		if view.temperature > hotAt then
+			return 25, cooling
 		end
-		return cruise
+		return 100, cooling
+	end
+end
+
+-- Power parked; only cooling is used to manage temperature.
+local function pinnedPower(power, hotAt)
+	return function(view)
+		if view.temperature > hotAt then
+			return power, 100
+		elseif view.temperature > hotAt - 12 then
+			return power, 33
+		end
+		return power, 0
+	end
+end
+
+-- Play the loop as intended: let the core climb with the pumps off (banking reserve)
+-- while cashing in at high power, then spend reserve to pull back from the edge, and
+-- never let the reserve run out while the core is hot.
+local function ridingTheEdge(target, band, bankPower, dumpPower)
+	local pumps = 0
+	return function(view)
+		-- Hysteresis on the pumps: dump heat near the target, coast below it.
+		if view.temperature > target then
+			pumps = 100
+		elseif view.temperature < target - band then
+			pumps = 0
+		end
+
+		-- With no reserve the pumps are useless, so the only way down is to stop
+		-- making heat.
+		local power
+		if view.coolant < 12 then
+			power = 25
+		elseif pumps > 0 then
+			power = dumpPower -- ease off while dumping heat
+		else
+			power = bankPower -- earn while coasting upward and banking reserve
+		end
+		return power, pumps
 	end
 end
 
 -- ---------------------------------------------------------------------------
--- Report
+-- Report helpers
 -- ---------------------------------------------------------------------------
 local failures = 0
 
-local function check(label: string, condition: boolean, detail: string)
+local function check(label, condition, detail)
 	if condition then
 		print(string.format("  PASS  %s", label))
 	else
@@ -243,172 +234,357 @@ local function check(label: string, condition: boolean, detail: string)
 	end
 end
 
-local function row(label: string, result: any)
+local function row(label, r)
 	print(
 		string.format(
-			"  %-38s %8d   meltdowns %2d/%d   breaches %.1f",
-			label,
-			math.floor(result.score),
-			result.meltdowns,
-			result.runs,
-			result.breaches
+			"  %-38s %8d  melt %2d/%d  breach %.1f  hot %3.0f%%  %.2f clicks/s",
+			label, math.floor(r.score), r.meltdowns, RUNS, r.breaches,
+			r.hotFraction * 100, (r.powerChanges + r.coolingChanges) / 75
 		)
 	)
 end
-
-local RUNS = 40
 
 print("\n=== the script runs ===")
-local smoke = playRun(makeStrategy(flatPower(75), true), 12345, nil)
+-- Mechanical checks only. Melting down is a legitimate way for a run to end, so this
+-- deliberately does not assert survival -- the averaged results below do that.
+local smoke = playRun(withShields(ridingTheEdge(94, 15, 100, 25), true), 12345)
 check(
-	"a run completes and the clock reaches zero",
-	smoke.timeLeft == 0 and not smoke.meltdown,
-	string.format("timeLeft=%.2f meltdown=%s", smoke.timeLeft, tostring(smoke.meltdown))
+	"a run ends on its own rather than running forever",
+	smoke.frames < 60 * 300,
+	string.format("the run never terminated (%d frames)", smoke.frames)
 )
 check(
-	"the run lasted about 120 seconds of fixed steps",
-	smoke.frames > 60 * 118 and smoke.frames < 60 * 122,
-	string.format("frames=%d", smoke.frames)
+	"the clock counts down",
+	smoke.timeLeft >= 0 and smoke.timeLeft < 75,
+	string.format("timeLeft=%.2f", smoke.timeLeft)
 )
-check("it scored something", smoke.score > 1000, string.format("score=%.0f", smoke.score))
-
-print("\n=== skill ladder (each layer should pay) ===")
-local nothing = average(neverTouch(), RUNS, nil)
-local turtle = average(makeStrategy(flatPower(50), false), RUNS, nil)
-local heatShields = average(makeStrategy(flatPower(50), true), RUNS, nil)
-local cruise = average(makeStrategy(flatPower(75), true), RUNS, nil)
-local burst = average(makeStrategy(burstPower(70, 75), true), RUNS, nil)
-
-row("never touch the controls", nothing)
-row("low power, ignore shields (turtle)", turtle)
-row("low power + shields", heatShields)
-row("+ hold the best sustainable power", cruise)
-row("+ burst to 100% when there is headroom", burst)
-
+check("it scores while running", smoke.score > 1000, string.format("score=%.0f", smoke.score))
 check(
-	"doing nothing fails",
-	nothing.meltdowns >= RUNS * 0.9,
-	string.format("meltdowns=%d/%d", nothing.meltdowns, RUNS)
-)
--- Turtling at low power without shields should be survivable but poor: it is the
--- safe, boring option, and it should not be competitive.
-check(
-	"turtling survives but scores badly",
-	turtle.meltdowns <= RUNS * 0.2 and turtle.score < cruise.score * 0.6,
-	string.format("meltdowns=%d/%d score=%.0f vs cruise %.0f", turtle.meltdowns, RUNS, turtle.score, cruise.score)
-)
-check(
-	"holding a higher sustainable power pays",
-	cruise.score > heatShields.score * 1.2,
-	string.format("%.0f vs %.0f", cruise.score, heatShields.score)
-)
-check(
-	"bursting beats cruising",
-	burst.score > cruise.score * 1.1,
-	string.format("%.0f vs %.0f", burst.score, cruise.score)
-)
-check(
-	"skilled play is worth several times unskilled play",
-	burst.score > nothing.score * 5,
-	string.format("%.0f vs %.0f", burst.score, nothing.score)
+	"a run that survives to the end stops exactly at zero",
+	smoke.meltdown or smoke.timeLeft == 0,
+	string.format("ended with timeLeft=%.2f and no meltdown", smoke.timeLeft)
 )
 
-print("\n=== flat power levels ===")
-for _, level in { 25, 50, 75, 100 } do
-	row(string.format("hold %d%% for the whole run", level), average(makeStrategy(flatPower(level), true), RUNS, nil))
+-- ---------------------------------------------------------------------------
+-- Find the best actively-played strategy to measure everything else against.
+-- Search a grid of sensible human policies so the test is not hardcoding an
+-- assumption about how the game is best played.
+local best, bestTarget, bestBand, bestBank, bestDump = nil, 0, 0, 0, 0
+local policyResults = {}
+for _, target in { 80, 88, 94 } do
+	for _, band in { 15, 25, 35 } do
+		for _, bank in { 50, 75, 100 } do
+			for _, dump in { 25, 50 } do
+				local r = average(withShields(ridingTheEdge(target, band, bank, dump), true))
+				if r.meltdowns <= RUNS * 0.1 then
+					table.insert(policyResults, {
+						score = r.score, target = target, band = band, bank = bank, dump = dump,
+					})
+				end
+				if best == nil or (r.score > best.score and r.meltdowns <= RUNS * 0.1) then
+					best, bestTarget, bestBand, bestBank, bestDump = r, target, band, bank, dump
+				end
+			end
+		end
+	end
+end
+local BEST = function()
+	return ridingTheEdge(bestTarget, bestBand, bestBank, bestDump)
+end
+table.sort(policyResults, function(a, b)
+	return a.score > b.score
+end)
+print("  top surviving policies found by search:")
+for i = 1, math.min(5, #policyResults) do
+	local e = policyResults[i]
+	print(string.format(
+		"    %d. hold %d, band %d, power %d%% banking / %d%% dumping -> %d",
+		i, e.target, e.band, e.bank, e.dump, math.floor(e.score)
+	))
+end
+print(string.format(
+	"  best human policy found: hold the core at %d with a %d-point band,\n  power %d%% while banking reserve, %d%% while dumping heat",
+	bestTarget, bestBand, bestBank, bestDump
+))
+
+print("\n=== OBJECTION 1: can you win by parking the cooling switch? ===")
+local bestPinnedCooling, bestPinnedLabel = nil, ""
+for _, cooling in { 0, 33, 66, 100 } do
+	local candidate = nil
+	for _, hotAt in { 60, 75, 85, 92 } do
+		local r = average(withShields(pinnedCooling(cooling, hotAt), true))
+		if candidate == nil or r.score > candidate.score then
+			candidate = r
+		end
+	end
+	row(string.format("cooling parked at %d%%, power only (best)", cooling), candidate)
+	if bestPinnedCooling == nil or candidate.score > bestPinnedCooling.score then
+		bestPinnedCooling, bestPinnedLabel = candidate, tostring(cooling)
+	end
+end
+row("using both switches (best policy found)", best)
+check(
+	"using both switches clearly beats any parked cooling setting",
+	best.score > bestPinnedCooling.score * 1.25,
+	string.format("both=%.0f vs parked-at-%s=%.0f (needs +25%%)", best.score, bestPinnedLabel, bestPinnedCooling.score)
+)
+
+print("\n=== OBJECTION 1b: can you win by parking the power switch? ===")
+local bestPinnedPower = nil
+for _, power in { 25, 50, 75, 100 } do
+	local candidate = nil
+	for _, hotAt in { 75, 85, 92 } do
+		local r = average(withShields(pinnedPower(power, hotAt), true))
+		if candidate == nil or r.score > candidate.score then
+			candidate = r
+		end
+	end
+	row(string.format("power parked at %d%%, cooling only (best)", power), candidate)
+	if bestPinnedPower == nil or candidate.score > bestPinnedPower.score then
+		bestPinnedPower = candidate
+	end
+end
+check(
+	"using both switches beats any parked power setting",
+	best.score > bestPinnedPower.score * 1.1,
+	string.format("both=%.0f vs best parked power=%.0f", best.score, bestPinnedPower.score)
+)
+
+print("\n=== can you win by never touching anything? ===")
+local bestStatic = nil
+for _, power in { 25, 50, 75, 100 } do
+	for _, cooling in { 0, 33, 66, 100 } do
+		local r = average(withShields(static(power, cooling), true))
+		if bestStatic == nil or r.score > bestStatic.score then
+			bestStatic = r
+			bestStatic.label = string.format("power %d%% / cooling %d%%", power, cooling)
+		end
+	end
+end
+row("best of all 16 set-and-forget combinations", bestStatic)
+print(string.format("    (that was %s)", bestStatic.label))
+check(
+	"active play beats every set-and-forget combination by a wide margin",
+	best.score > bestStatic.score * 1.5,
+	string.format("both=%.0f vs best static=%.0f", best.score, bestStatic.score)
+)
+
+-- ---------------------------------------------------------------------------
+print("\n=== OBJECTION 2: is low power a safe way to ignore debris? ===")
+print("  (low power should be POOR rather than SAFE: a cold core barely earns)")
+local lowIgnore = average(withShields(pinnedPower(25, 85), false))
+local lowBlock = average(withShields(pinnedPower(25, 85), true))
+row("power 25%, ignore debris", lowIgnore)
+row("power 25%, block debris", lowBlock)
+row("playing properly", best)
+check(
+	"hiding at low power scores far worse than playing",
+	lowIgnore.score < best.score * 0.45,
+	string.format("low=%.0f vs best=%.0f", lowIgnore.score, best.score)
+)
+check(
+	"low power is not a safe haven -- it melts down too",
+	lowIgnore.meltdowns >= RUNS * 0.5,
+	string.format("meltdowns=%d/%d", lowIgnore.meltdowns, RUNS)
+)
+
+local ignoreDebris = average(withShields(BEST(), false))
+row("playing properly but ignoring debris", ignoreDebris)
+check(
+	"ignoring debris while playing properly is punished",
+	ignoreDebris.score < best.score * 0.8,
+	string.format("%.0f vs %.0f", ignoreDebris.score, best.score)
+)
+
+-- ---------------------------------------------------------------------------
+print("\n=== why neither switch can be parked ===")
+local probe = factory()
+local function heatDrift(p, c)
+	return ((p / 100) * probe.heatGenBase - (c / 100) * probe.heatCoolBase) * probe.heatRateScale
+end
+local function coolantDrift(c)
+	if c <= 0 then
+		return probe.coolantRefill
+	end
+	return -probe.coolantDrainAtMax * (c / 100)
 end
 
-local holdMax = average(makeStrategy(flatPower(100), true), RUNS, nil)
-check(
-	"100% power cannot be held for a whole run",
-	holdMax.meltdowns >= RUNS * 0.9,
-	string.format("meltdowns=%d/%d", holdMax.meltdowns, RUNS)
-)
-
-print("\n=== thermal drift is harder at every step up in power ===")
-local probe = factory()
-local previous = -1
-local monotonic = true
-for _, power in { 25, 50, 75, 100 } do
-	local best = math.huge
-	local bestCooling = 0
-	local anyHoldable = false
-	for _, cooling in { 25, 50, 75, 100 } do
-		local drift = ((power / 100) * probe.heatGenBase - (cooling / 100) * probe.heatCoolBase)
-			* probe.heatRateScale
-		if drift <= 0 then
-			anyHoldable = true
-		end
-		if math.abs(drift) < best then
-			best = math.abs(drift)
-			bestCooling = cooling
+print("  pump setting -> reserve change, and the highest power it can hold:")
+for _, cooling in { 0, 33, 66, 100 } do
+	local ceiling = "nothing"
+	for _, power in { 25, 50, 75, 100 } do
+		if heatDrift(power, cooling) <= 0 then
+			ceiling = string.format("%d%% power", power)
 		end
 	end
 	print(
 		string.format(
-			"  power %3d%%: best cooling %3d%% -> %.2f%%/s%s",
-			power,
-			bestCooling,
-			best,
-			if anyHoldable then "" else "   (cannot be held at any cooling setting)"
+			"    cooling %3d%%: reserve %+.1f/s, holds %-12s %s",
+			cooling,
+			coolantDrift(cooling),
+			ceiling,
+			if coolantDrift(cooling) < 0 then "<- only while reserve lasts" else ""
 		)
 	)
-	if best <= previous then
-		monotonic = false
-	end
-	previous = best
 end
-check("higher power is always harder to hold", monotonic, "drift ordering is not monotonic")
 
-print("\n=== shields: charging just enough should beat over- and under-charging ===")
-local function shieldTargetStrategy(margin: number)
-	local state = { cooling = 50 }
-	return function(view: any)
-		local cooling = coolingFor(view.temperature, state)
-		local power = 75
-		local route = false
-		if view.waveInbound and view.shield < view.shieldRequired + margin then
-			route = true
-			power = 100
+check(
+	"the only reserve-positive pump setting cannot hold any power level",
+	coolantDrift(0) > 0 and heatDrift(25, 0) > 0,
+	"the reserve refills at a setting that also holds the core, so cooling can be parked"
+)
+check(
+	"every pump setting that removes heat costs reserve",
+	coolantDrift(33) < 0 and coolantDrift(66) < 0 and coolantDrift(100) < 0,
+	"some heat-removing pump setting is free"
+)
+check(
+	"the pump settings that hold high power all drain the reserve",
+	coolantDrift(66) < 0 and coolantDrift(100) < 0,
+	"a reserve-positive pump setting holds high power"
+)
+check(
+	"heat always rises with the pumps off",
+	heatDrift(25, 0) > 0,
+	"pumps off is a free ride"
+)
+
+print("\n  heat drift by power and pump setting (points/sec, undamaged):")
+local header = "            "
+for _, c in { 0, 33, 66, 100 } do
+	header ..= string.format("%10s", "pump " .. c)
+end
+print(header)
+for _, p in { 25, 50, 75, 100 } do
+	local line = string.format("    power %3d%%", p)
+	for _, c in { 0, 33, 66, 100 } do
+		line ..= string.format("%+10.2f", heatDrift(p, c))
+	end
+	print(line)
+end
+
+print("\n  what heat is worth (output multiplier):")
+for _, heat in { 0, 25, 50, 75, 90, 100 } do
+	local bonus = probe.heatBonusCold + (probe.heatBonusHot - probe.heatBonusCold) * (heat / probe.meltdownAt)
+	print(string.format("    core at %3d: x%.2f output", heat, bonus))
+end
+
+-- ---------------------------------------------------------------------------
+print("\n=== how close to the line should you run? ===")
+print("  (a demo wants a visible reward for nerve and a real penalty for greed)")
+for _, target in { 70, 78, 85, 90, 94 } do
+	row(
+		string.format("hold the core at %d", target),
+		average(withShields(ridingTheEdge(target, bestBand, bestBank, bestDump), true))
+	)
+end
+check(
+	"the best play survives almost every run",
+	best.meltdowns <= RUNS * 0.1,
+	string.format("meltdowns=%d/%d", best.meltdowns, RUNS)
+)
+check(
+	"the best play spends real time in the danger zone",
+	best.hotFraction > 0.2,
+	string.format("hot %.0f%% of the run", best.hotFraction * 100)
+)
+check(
+	"the power switch does a different job from the pumps",
+	bestBank ~= bestDump,
+	string.format("best policy uses power %d%% in both phases, so power is decorative", bestBank)
+)
+check(
+	"both switches get used regularly",
+	best.powerChanges > 8 and best.coolingChanges > 8,
+	string.format("power moves %.0f, cooling moves %.0f per run", best.powerChanges, best.coolingChanges)
+)
+-- A first-time player at a demo cannot sustain rapid-fire switching, so the best
+-- play must not require it.
+local clicksPerSecond = (best.powerChanges + best.coolingChanges) / 75
+check(
+	"the best play is a rhythm, not a mash (under 1 click/sec)",
+	clicksPerSecond < 1.0,
+	string.format("%.2f clicks/sec", clicksPerSecond)
+)
+
+-- ---------------------------------------------------------------------------
+print("\n=== debris damage lowers your ceiling ===")
+print("  breaches -> cooling capacity -> highest power the pumps can still hold:")
+for breaches = 0, 8, 2 do
+	local health = math.max(probe.coolingCapacityFloor, 1 - breaches * probe.coolingLossPerBreach)
+	local ceiling = "nothing"
+	for _, p in { 25, 50, 75, 100 } do
+		if (p / 100) * probe.heatGenBase - probe.heatCoolBase * health <= 0 then
+			ceiling = string.format("%d%% power", p)
 		end
-		return power, cooling, route
+	end
+	print(string.format("    %d breaches: pumps at %3.0f%% capacity -> holds %s", breaches, health * 100, ceiling))
+end
+local floorHealth = probe.coolingCapacityFloor
+check(
+	"even fully damaged, the lowest power is still survivable",
+	(25 / 100) * probe.heatGenBase - probe.heatCoolBase * floorHealth <= 0,
+	"a fully damaged reactor cannot be saved at any power"
+)
+
+-- ---------------------------------------------------------------------------
+print("\n=== the session leaderboard works ===")
+local harness = makeHarness()
+local node = factory()
+node.randomSeed = 4242
+node.init(node, harness.context)
+
+local function playThrough(strategy)
+	while harness.booleans.running.value do
+		local view = {
+			temperature = harness.numbers.temperature.value,
+			coolant = harness.numbers.coolant.value,
+			coolantDry = harness.booleans.coolantDry.value,
+			shield = harness.numbers.shield.value,
+			shieldRequired = harness.numbers.shieldRequired.value,
+			waveInbound = harness.booleans.waveInbound.value,
+		}
+		local power, cooling, route = strategy(view)
+		harness.numbers.powerIndex.value = POWER_INDEX[power]
+		harness.numbers.coolingIndex.value = COOLING_INDEX[cooling]
+		harness.booleans.routeToShields.value = route
+		node.advance(node, 1 / 60)
 	end
 end
 
-local under = average(shieldTargetStrategy(-30), RUNS, nil)
-local justEnough = average(shieldTargetStrategy(4), RUNS, nil)
-local over = average(shieldTargetStrategy(60), RUNS, nil)
-row("undercharge (30 short)", under)
-row("charge to just enough", justEnough)
-row("overcharge (60 spare)", over)
-check(
-	"just enough beats overcharging",
-	justEnough.score > over.score,
-	string.format("%.0f vs %.0f", justEnough.score, over.score)
-)
-check(
-	"just enough beats undercharging",
-	justEnough.score > under.score,
-	string.format("%.0f vs %.0f", justEnough.score, under.score)
-)
+local function restart()
+	harness.triggers.startRun.callback(harness.triggers.startRun.anchor)
+	-- startRun flips the internal flag; one advance republishes it to the view model.
+	node.advance(node, 1 / 60)
+end
 
-print("\n=== shields are what let you run hot ===")
--- The two systems interlock: at low power you can ignore debris and just score
--- badly, but at high power a breach makes the core impossible to cool, so shields
--- are the thing that permits a high-power run rather than a side tax on it.
-local hotNoShields = average(shieldTargetStrategy(-999), RUNS, nil)
-row("high power, never charge shields", hotNoShields)
-row("high power + shields", cruise)
+playThrough(withShields(static(25, 33), false))
+local afterFirst = harness.numbers.best1.value
+restart()
+playThrough(withShields(pinnedCooling(33, 85), true))
+restart()
+playThrough(withShields(BEST(), true))
+local recordsFired = harness.fired.newRecord or 0
+restart()
+playThrough(withShields(static(25, 33), false))
+
+print(string.format("  after 4 runs: best1=%d best2=%d best3=%d",
+	harness.numbers.best1.value, harness.numbers.best2.value, harness.numbers.best3.value))
+print(string.format("  runs played=%d, last score=%d, last rank=%d",
+	harness.numbers.runsPlayed.value, harness.numbers.lastScore.value, harness.numbers.lastRank.value))
+
+check("restarting with the startRun trigger works", harness.numbers.runsPlayed.value == 4,
+	string.format("runsPlayed=%d", harness.numbers.runsPlayed.value))
 check(
-	"ignoring shields at high power is usually fatal",
-	hotNoShields.meltdowns >= RUNS * 0.5,
-	string.format("meltdowns=%d/%d", hotNoShields.meltdowns, RUNS)
+	"the leaderboard keeps the top three in order",
+	harness.numbers.best1.value >= harness.numbers.best2.value
+		and harness.numbers.best2.value >= harness.numbers.best3.value
+		and harness.numbers.best3.value > 0,
+	string.format("%d/%d/%d", harness.numbers.best1.value, harness.numbers.best2.value, harness.numbers.best3.value)
 )
-check(
-	"shielding at high power beats turtling at low power",
-	cruise.score > turtle.score * 1.5,
-	string.format("%.0f vs %.0f", cruise.score, turtle.score)
-)
+check("a better run takes over the top score", harness.numbers.best1.value > afterFirst,
+	string.format("best1=%d, after first run was %d", harness.numbers.best1.value, afterFirst))
+check("beating the session best fires newRecord", recordsFired > 0, "newRecord never fired")
 
 print("")
 if failures == 0 then
