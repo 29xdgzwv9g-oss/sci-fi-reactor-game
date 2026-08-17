@@ -5,17 +5,23 @@ because a hot core is an efficient core. The only way to shed heat in vacuum is 
 radiate it, and the radiators are fragile — so when a debris field comes through you
 have to throttle down and fold them away, shedding nothing while the core climbs.
 
-**If you are learning Rive and you are not a programmer, start at
-[`LEARNING_REVIEW.md`](LEARNING_REVIEW.md).** It is a review of the game written for
-that, and it is the right first page. There are two games in this folder — the HTML
-file is the original prototype, and it is not the game you are building in Rive.
+**If you are learning Luau, and then Rive, start at
+[`learn/START_HERE.md`](learn/START_HERE.md).** The game is a small script you write
+in stages and run in the terminal. The Rive file is that same script with gauges
+attached.
+
+The HTML file is an older prototype with extra systems (cooling, shields, stability).
+It is not the game you are building.
 
 ## What's in here
 
 | Path | What it is |
 |---|---|
-| `LEARNING_REVIEW.md` | Review of the game as a Rive learning project, written for a non-programmer. **Start here.** |
-| `scram-stellar-reactor.html` | The original single-file HTML prototype. A different game (cooling + shields). Open it once if you are curious, then close it. |
+| `learn/START_HERE.md` | **Start here.** A staged Luau course that builds the game, then hands you to Rive. |
+| `learn/0-hello.luau` … `learn/5-the-game.luau` | The stages. Each file runs on its own. |
+| `learn/6-rive.md` | How the terminal game maps onto `rive/reactor_sim.luau`. |
+| `LEARNING_REVIEW.md` | Design review of the game, and how it plays as a Rive project. |
+| `scram-stellar-reactor.html` | The original single-file HTML prototype. A different game (cooling + shields). |
 | `MECHANICS_REVIEW.md` | Design and balance review of that HTML prototype, with measured findings. |
 | `RIVE_PROTOTYPE_PLAN.md` | Build plan for the Rive game, written for a non-programmer. |
 | `rive/reactor_sim.luau` | The game logic as a Rive Node script (Luau), ready to paste into the editor. |

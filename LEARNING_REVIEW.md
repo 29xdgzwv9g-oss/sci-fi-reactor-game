@@ -1,23 +1,20 @@
 # Review of SCRAM — for learning Rive
 
-You asked for a review of the game as a learning project: you want to
-build it in Rive, and you are not a programmer. This is written for that,
-not as an engineering teardown. The numbers in
-[`MECHANICS_REVIEW.md`](MECHANICS_REVIEW.md) still stand if you ever want
-them; you do not need them to start.
+You asked for a review of the game as a learning project. A later message
+changed the brief: there is no deadline, and you want this to be a **coding**
+project first — one old OOP class, then Luau, then the same game in Rive.
+
+**If that is you, start at [`learn/START_HERE.md`](learn/START_HERE.md), not
+here.** This page is the design review. The course is the thing you sit down
+with.
 
 ---
 
 ## Verdict
 
-This is a **good game idea**, and a **good Rive learning project**, as long
-as you treat the script as a finished part and spend your time on the
-visual side — data binding, listeners, layouts, and the radiator fold.
-
-It is a **bad first programming project**. Do not try to learn Rive and
-learn to code on the same deadline. The script in `rive/reactor_sim.luau`
-is already written and tested. Paste it in, then learn Rive by making the
-ship readable and beautiful.
+This is a **good game idea**, and a **good first coding project**, because
+the whole simulation is one object (the ship) and four rules. It is also a
+good Rive project *after* that, because Rive is a skin on the same script.
 
 The original HTML file is useful as a mood board (cyan vector, glowing
 core, switch panel). It is **not** the game you are building.
@@ -143,20 +140,17 @@ making those numbers *look like a ship*.
 
 ### The trap
 
-Rive scripting (Luau) is the newest part of the editor. It is also the
-part this project does **not** need you to learn. If you open the script
-and start editing it, you have stepped off the Rive-learning path and
-onto a programming path. The inspector fields (`thermalRate`,
-`runSeconds`, and so on) are the only numbers you should touch, and only
-after the game is playable.
+Do not start in the Rive editor. The 600-line script looks like the
+course; it is the *product* of the course. Write the game in
+[`learn/`](learn/START_HERE.md) first. When `heatOut` in
+`rive/reactor_sim.luau` looks obvious, you are ready for the editor.
 
-A three-week “rewrite the simulation from an empty file” plan exists on
-another branch. That is a fine way to learn to code *later*. It is the
-wrong way to learn Rive *now*.
+The inspector fields (`thermalRate`, `runSeconds`, and so on) are still
+how you tune feel without editing code — after the ship is playable.
 
 ---
 
-## What I would do in your first three sessions
+## After `learn/`: three Rive sessions
 
 Follow the day-one spike in section 0 of the plan. The rest of this is
 just that, said in session-sized pieces.
@@ -232,11 +226,11 @@ will dominate your first playtest notes.
 
 - Rebuild cooling, core stability, or the Score/Shields divert. They are
   why the HTML game needs a briefing.
+- Start in Rive before `learn/5-the-game.luau` has been a thing you
+  played by editing a command list.
 - Draw a beautiful core before the temperature bar moves by itself.
 - Add sound, a tutorial, or a third system until the three readings
   above are impossible to miss.
-- Rewrite the Luau. Tune `thermalRate` and `runSeconds` in the inspector
-  if the tempo feels wrong; leave the rest.
 - Use the HTML file as a layout reference. Its coordinates do not scale.
   Use Rive Layouts.
 
@@ -244,10 +238,10 @@ will dominate your first playtest notes.
 
 ## If you only take three things
 
-1. **Build the Rive game, not the HTML game.** Two controls, radiators,
-   heat is money.
-2. **Session 1 is a moving grey bar.** If you skip that spike, you will
-   spend a week on art you cannot hook up.
+1. **Write the terminal game first.** `learn/START_HERE.md`. The Rive
+   script is the same functions with a view model on top.
+2. **Build the radiator game, not the HTML game.** Two controls, heat is
+   money.
 3. **The player needs temperature, the countdown, and the “panels still
    out” light.** That is the whole information design. Rive is unusually
    good at those three things.

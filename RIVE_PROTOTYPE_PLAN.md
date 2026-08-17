@@ -1,11 +1,11 @@
 # Building the prototype in Rive
 
-A build plan for getting a playable, demoable version of SCRAM out of Rive without
-needing to learn to program.
+A build plan for getting a playable, demoable version of SCRAM out of Rive.
 
-If you have not yet, read [`LEARNING_REVIEW.md`](LEARNING_REVIEW.md) first — it is
-the review of the game as a Rive learning project, and it explains why the HTML
-file in this repo is a *different game* from the one this plan builds.
+If you want to *write* the game first (Luau, one object, four rules), start at
+[`learn/START_HERE.md`](learn/START_HERE.md) and come back here when `heatOut`
+looks obvious. If you only want to wire artwork, keep reading — the script in
+`rive/reactor_sim.luau` is finished and tested.
 
 Read this instead of section 5 of `MECHANICS_REVIEW.md`, which was written assuming an
 engineer would build the game logic in TypeScript. That advice does not apply to you.
@@ -23,9 +23,10 @@ If you only read one section, read this one.
 
 ### What you are not doing
 
-You are not writing the game. `rive/reactor_sim.luau` is finished and tested. You paste
-it in and never open it again except to nudge numbers in the Rive inspector. There is no
-code to write, no bugs of yours to find in the logic, and no maths to get right.
+In the *editor*, you are not writing the game. `rive/reactor_sim.luau` is finished
+and tested. You paste it in and never open it again except to nudge numbers in the
+Rive inspector. The writing happens in [`learn/`](learn/START_HERE.md), in a
+terminal, before you get here.
 
 ### How much has to be wired up
 
