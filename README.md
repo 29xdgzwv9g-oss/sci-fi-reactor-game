@@ -10,8 +10,10 @@ have to throttle down and fold them away, shedding nothing while the core climbs
 | Path | What it is |
 |---|---|
 | `scram-stellar-reactor.html` | The original single-file HTML prototype. Open it in a browser to play. |
-| `MECHANICS_REVIEW.md` | Design and balance review of that prototype, with measured findings. |
-| `RIVE_PROTOTYPE_PLAN.md` | Build plan for remaking it in Rive, written for a non-programmer. |
+| `SCHEDULE.md` | **Start here.** A three-week day-by-day plan to build it yourself, including learning Rive and Luau. |
+| `RIVE_PROTOTYPE_PLAN.md` | What to build and how to wire it up in Rive. Section 0 is the short version. |
+| `CODE_WALKTHROUGH.md` | The reactor script explained line by line, teaching Luau from scratch. |
+| `MECHANICS_REVIEW.md` | Design and balance review of the original prototype, with measured findings. |
 | `rive/reactor_sim.luau` | The game logic as a Rive Node script (Luau), ready to paste into the editor. |
 | `rive/reactor_sim.test.luau` | Runs that script headlessly and asserts the loop has not collapsed. |
 | `tools/balance-sim.js` | Headless simulator of the original HTML game, for exploring balance changes. |
