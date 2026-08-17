@@ -5,15 +5,27 @@ because a hot core is an efficient core. The only way to shed heat in vacuum is 
 radiate it, and the radiators are fragile — so when a debris field comes through you
 have to throttle down and fold them away, shedding nothing while the core climbs.
 
+**If you are learning Luau, and then Rive, start at
+[`learn/START_HERE.md`](learn/START_HERE.md).** The game is a small script you write
+in stages and run in the terminal. The Rive file is that same script with gauges
+attached.
+
+The HTML file is an older prototype with extra systems (cooling, shields, stability).
+It is not the game you are building.
+
 ## What's in here
 
 | Path | What it is |
 |---|---|
-| `scram-stellar-reactor.html` | The original single-file HTML prototype. Open it in a browser to play. |
-| `SCHEDULE.md` | **Start here.** A three-week day-by-day plan to build it yourself, including learning Rive and Luau. |
-| `RIVE_PROTOTYPE_PLAN.md` | What to build and how to wire it up in Rive. Section 0 is the short version. |
-| `CODE_WALKTHROUGH.md` | The reactor script explained line by line, teaching Luau from scratch. |
-| `MECHANICS_REVIEW.md` | Design and balance review of the original prototype, with measured findings. |
+| `learn/START_HERE.md` | **Start here.** A staged Luau course that builds the game, then hands you to Rive. |
+| `learn/0-hello.luau` … `learn/5-the-game.luau` | The stages. Each file runs on its own. |
+| `learn/6-rive.md` | How the terminal game maps onto `rive/reactor_sim.luau`. |
+| `LEARNING_REVIEW.md` | Design review of the game, and how it plays as a Rive project. |
+| `SCHEDULE.md` | Optional later: a three-week calendar. The `learn/` stages are the actual course. |
+| `CODE_WALKTHROUGH.md` | Optional later: the Rive script line by line. Read this after stage 6, not instead of `learn/`. |
+| `scram-stellar-reactor.html` | The original single-file HTML prototype. A different game (cooling + shields). |
+| `MECHANICS_REVIEW.md` | Design and balance review of that HTML prototype, with measured findings. |
+| `RIVE_PROTOTYPE_PLAN.md` | Build plan for the Rive game, written for a non-programmer. |
 | `rive/reactor_sim.luau` | The game logic as a Rive Node script (Luau), ready to paste into the editor. |
 | `rive/reactor_sim.test.luau` | Runs that script headlessly and asserts the loop has not collapsed. |
 | `tools/balance-sim.js` | Headless simulator of the original HTML game, for exploring balance changes. |

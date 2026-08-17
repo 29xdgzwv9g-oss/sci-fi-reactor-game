@@ -53,8 +53,13 @@
 -- ---------------------------------------------------------------------------
 -- View model properties this script READS (set these from your UI)
 --   powerIndex       number   0..3  ->  25 / 50 / 75 / 100 % reactor power
+--                             (25/50/75/100 are also accepted, so a first
+--                             wiring pass that uses the button labels still works)
 --   radiatorsStowed  boolean  true = folded away and protected
---   startRun         trigger  fire to start or restart a shift
+--   startRun         trigger  fire to start or restart a shift. If this trigger
+--                             exists, the script waits for it; if it does not,
+--                             a shift starts on its own so a one-property spike
+--                             still moves.
 --
 -- View model properties this script WRITES (bind your artwork to these)
 --   Core
@@ -201,11 +206,28 @@ end
 -- ---------------------------------------------------------------------------
 -- Reading the player's controls
 -- ---------------------------------------------------------------------------
+-- powerIndex is documented as 0..3 (the four switch positions). First wiring
+-- passes often write 25/50/75/100 instead, because those are the labels on
+-- the buttons. Anything >= 3 used to clamp to 100%, so every button felt the
+-- same. Accept both.
 local function currentPower(self: Reactor): number
-	local index = 2
+	local raw = 2
 	if self.pPowerIndex then
-		index = math.floor(self.pPowerIndex.value + 0.5) + 1
+		raw = self.pPowerIndex.value
 	end
+	if raw >= 20 then
+		local nearest = POWER_LEVELS[1]
+		local best = math.abs(raw - nearest)
+		for _, level in POWER_LEVELS do
+			local distance = math.abs(raw - level)
+			if distance < best then
+				nearest = level
+				best = distance
+			end
+		end
+		return nearest
+	end
+	local index = math.floor(raw + 0.5) + 1
 	index = math.clamp(index, 1, #POWER_LEVELS)
 	return POWER_LEVELS[index]
 end
@@ -317,6 +339,10 @@ local function endRun(self: Reactor, melted: boolean)
 	end
 end
 
+-- Forward-declared so startRun can push the new shift to the view model on the
+-- same click, without waiting for the next frame.
+local publish
+
 local function startRun(self: Reactor)
 	self.accumulator = 0
 	self.isRunning = true
@@ -334,6 +360,15 @@ local function startRun(self: Reactor)
 	self.rngState = (math.floor(self.randomSeed) + self.runs * 7717) % (RNG_MODULUS - 1) + 1
 	self.waveTimer = self.firstWaveSeconds
 	self.warned = false
+	-- A leftover fold toggle from the last shift would start folding the
+	-- panels on frame one of the new one. Snap both controls back to cruise.
+	if self.pPowerIndex then
+		self.pPowerIndex.value = 2
+	end
+	if self.pRadiatorsStowed then
+		self.pRadiatorsStowed.value = false
+	end
+	publish(self)
 end
 
 -- ---------------------------------------------------------------------------
@@ -392,7 +427,7 @@ local function put(property: any, value: any)
 	end
 end
 
-local function publish(self: Reactor)
+publish = function(self: Reactor)
 	put(self.pTemperature, self.temp)
 	put(self.pTemperatureDrift, self.tempDrift)
 	put(self.pDangerZone, self.temp >= self.dangerFrom)
@@ -434,6 +469,7 @@ end
 -- ---------------------------------------------------------------------------
 function init(self: Reactor, context: Context): boolean
 	local vm = context:viewModel()
+	local start = nil
 
 	if vm then
 		self.pPowerIndex = vm:getNumber("powerIndex")
@@ -473,14 +509,31 @@ function init(self: Reactor, context: Context): boolean
 		self.tWaveWarning = vm:getTrigger("waveWarning")
 		self.tWavePassed = vm:getTrigger("wavePassed")
 
-		local start = vm:getTrigger("startRun")
+		start = vm:getTrigger("startRun")
 		if start then
 			start:addListener(self, startRun)
 		end
 	end
 
-	startRun(self)
-	publish(self)
+	-- A file with no Start button (the day-one temperature-bar spike) should
+	-- begin a shift on its own so something visibly happens. Once startRun
+	-- exists, wait for it — that is how the menu and results screens work.
+	if start then
+		self.temp = self.tempStart
+		self.tempDrift = 0
+		self.timeLeft = self.runSeconds
+		self.capacity = 1
+		self.deployment = 1
+		self.shedding = 0
+		self.output = 0
+		self.score = 0
+		self.damage = 0
+		self.waveTimer = self.firstWaveSeconds
+		self.warned = false
+		publish(self)
+	else
+		startRun(self)
+	end
 	return true
 end
 

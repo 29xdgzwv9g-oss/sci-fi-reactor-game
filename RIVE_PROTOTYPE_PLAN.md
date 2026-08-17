@@ -1,7 +1,11 @@
 # Building the prototype in Rive
 
-A build plan for getting a playable, demoable version of SCRAM out of Rive without
-needing to learn to program.
+A build plan for getting a playable, demoable version of SCRAM out of Rive.
+
+If you want to *write* the game first (Luau, one object, four rules), start at
+[`learn/START_HERE.md`](learn/START_HERE.md) and come back here when `heatOut`
+looks obvious. If you only want to wire artwork, keep reading — the script in
+`rive/reactor_sim.luau` is finished and tested.
 
 Read this instead of section 5 of `MECHANICS_REVIEW.md`, which was written assuming an
 engineer would build the game logic in TypeScript. That advice does not apply to you.
@@ -19,9 +23,10 @@ If you only read one section, read this one.
 
 ### What you are not doing
 
-You are not writing the game. `rive/reactor_sim.luau` is finished and tested. You paste
-it in and never open it again except to nudge numbers in the Rive inspector. There is no
-code to write, no bugs of yours to find in the logic, and no maths to get right.
+In the *editor*, you are not writing the game. `rive/reactor_sim.luau` is finished
+and tested. You paste it in and never open it again except to nudge numbers in the
+Rive inspector. The writing happens in [`learn/`](learn/START_HERE.md), in a
+terminal, before you get here.
 
 ### How much has to be wired up
 
@@ -37,7 +42,7 @@ Create these ten and stop:
 |---|---|---|
 | `powerIndex` | Number | your buttons write it |
 | `radiatorsStowed` | Boolean | your toggle writes it |
-| `startRun` | Trigger | your restart button fires it |
+| `startRun` | Trigger | your restart button fires it; the script waits for this |
 | `temperature` | Number | the main gauge |
 | `radiatorCapacity` | Number | a second bar |
 | `nextWaveIn` | Number | the countdown |
@@ -49,6 +54,13 @@ Create these ten and stop:
 That's five clickable shapes, two bars, three bits of text. Everything after that —
 `efficiency`, `exposed`, the leaderboard, the triggers for shake and sparks — is
 optional and can be added one at a time, in any order, whenever you have time spare.
+
+Two wiring details that bite a first pass: the power buttons should set `powerIndex`
+to **0, 1, 2 or 3** (not 25/50/75/100 — the script accepts those too, but 0–3 matches
+this table), and once `startRun` exists the script **waits for it**. Session 1 has no
+Start button, so the temperature bar moves on its own; session 2 has one, so you press
+it. Restart also snaps power back to 75% and the panels out, so a leftover fold toggle
+cannot eat the next shift.
 
 ### Do this on your first day, before any art
 
@@ -250,9 +262,9 @@ Everything else is optional polish, and the script skips anything you haven't cr
 
 | Property | Type | Notes |
 |---|---|---|
-| `powerIndex` | Number | **essential** — 0–3 for 25/50/75/100% |
+| `powerIndex` | Number | **essential** — 0–3 for 25/50/75/100%. Wire the listeners to 0, 1, 2, 3 (the script also accepts 25/50/75/100 so a first pass that uses the labels still works) |
 | `radiatorsStowed` | Boolean | **essential** — true = folded and protected |
-| `startRun` | Trigger | **essential** — fire to start or restart |
+| `startRun` | Trigger | **essential** — fire to start or restart. If this trigger exists the script waits for it; if it does not (the day-one spike), a shift starts on its own |
 
 **The script writes these; bind your artwork to them:**
 

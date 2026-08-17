@@ -67,12 +67,24 @@ local factory = require("./reactor_sim")
 
 local POWER_INDEX = { [25] = 0, [50] = 1, [75] = 2, [100] = 3 }
 
+-- Fire the Start button the way a Rive listener would. Files that include
+-- startRun no longer auto-begin, so every harness that has the trigger must
+-- do this after init. startRun itself publishes, so the next frame of the
+-- play loop can set the controls before any physics runs.
+local function pressStart(harness)
+	local start = harness.triggers.startRun
+	if start and start.callback then
+		start.callback(start.anchor)
+	end
+end
+
 -- Play one full shift. The strategy only sees what a human player can see on screen.
 local function playRun(strategy, seed)
 	local harness = makeHarness()
 	local node = factory()
 	node.randomSeed = seed
 	node.init(node, harness.context)
+	pressStart(harness)
 
 	local frames, hotFrames, moves = 0, 0, 0
 	local lastPower, lastStow = -1, nil
@@ -482,6 +494,7 @@ local harness = makeHarness()
 local node = factory()
 node.randomSeed = 4242
 node.init(node, harness.context)
+pressStart(harness)
 
 local function playThrough(strategy)
 	while harness.booleans.running.value do
@@ -589,6 +602,7 @@ local function playMinimal(strategy, seed)
 	local node = factory()
 	node.randomSeed = seed
 	node.init(node, h.context)
+	pressStart(h)
 	local frames = 0
 	while h.booleans.running.value and frames < 60 * 300 do
 		local view = {
@@ -628,10 +642,128 @@ check(
 	math.abs(minimalRun.score - fullRun.score) < 1,
 	string.format("minimal=%.0f full=%.0f", minimalRun.score, fullRun.score)
 )
+
+-- Actually restart a finished minimal shift, rather than inferring from score.
+local minimalRestart = makeMinimalHarness()
+local minimalNode = factory()
+minimalNode.randomSeed = 12345
+minimalNode.init(minimalNode, minimalRestart.context)
+pressStart(minimalRestart)
+local waited = 0
+while minimalRestart.booleans.running.value and waited < 60 * 300 do
+	minimalNode.advance(minimalNode, 1 / 60)
+	waited += 1
+end
+local scoreAfterFirst = minimalRestart.numbers.score.value
+pressStart(minimalRestart)
 check(
 	"restart still works on a minimal file",
-	minimalRun.timeLeft == 0 or minimalRun.score > 0,
-	"minimal file could not complete a shift"
+	minimalRestart.booleans.running.value == true
+		and minimalRestart.numbers.timeLeft.value > 70
+		and minimalRestart.numbers.score.value == 0
+		and scoreAfterFirst > 0,
+	string.format(
+		"running=%s timeLeft=%.1f score=%d (was %d)",
+		tostring(minimalRestart.booleans.running.value),
+		minimalRestart.numbers.timeLeft.value,
+		minimalRestart.numbers.score.value,
+		scoreAfterFirst
+	)
+)
+
+print("\n=== startRun waits, and a file without it still plays ===")
+local waiting = makeHarness()
+local waitingNode = factory()
+waitingNode.init(waitingNode, waiting.context)
+check(
+	"a file with a Start button does not begin until it is pressed",
+	waiting.booleans.running.value == false,
+	"init auto-started even though startRun exists"
+)
+check(
+	"the idle screen shows a full clock, not a finished shift",
+	waiting.numbers.timeLeft.value > 70,
+	string.format("timeLeft=%.1f", waiting.numbers.timeLeft.value)
+)
+check(
+	"the idle countdown is not already at zero",
+	waiting.numbers.nextWaveIn.value > 5,
+	string.format("nextWaveIn=%.1f (would show as debris imminent)", waiting.numbers.nextWaveIn.value)
+)
+check(
+	"the idle screen is not flashing EXPOSED",
+	waiting.booleans.exposed.value == false and waiting.booleans.waveImminent.value == false,
+	"exposed or waveImminent was true before Start"
+)
+pressStart(waiting)
+check(
+	"pressing Start begins a shift",
+	waiting.booleans.running.value == true,
+	"running stayed false after startRun"
+)
+
+waiting.booleans.radiatorsStowed.value = true
+waiting.numbers.powerIndex.value = 0
+pressStart(waiting)
+check(
+	"a new shift snaps the fold toggle back to panels-out",
+	waiting.booleans.radiatorsStowed.value == false,
+	"radiatorsStowed was still true after startRun"
+)
+check(
+	"a new shift snaps power back to 75%",
+	waiting.numbers.powerIndex.value == 2,
+	string.format("powerIndex=%s", tostring(waiting.numbers.powerIndex.value))
+)
+
+local spikeNumbers, spikeContext = {}, {}
+spikeNumbers.temperature = { value = 0 }
+function spikeContext.viewModel()
+	return {
+		getNumber = function(_self, name)
+			return spikeNumbers[name]
+		end,
+		getBoolean = function()
+			return nil
+		end,
+		getTrigger = function()
+			return nil
+		end,
+	}
+end
+local spike = factory()
+spike.init(spike, spikeContext)
+check(
+	"a one-property file with no Start button begins on its own",
+	spike.isRunning == true and spikeNumbers.temperature.value > 0,
+	string.format("isRunning=%s temperature=%s", tostring(spike.isRunning), tostring(spikeNumbers.temperature.value))
+)
+
+print("\n=== powerIndex accepts the button labels as well as 0..3 ===")
+local function outputFor(raw)
+	local h = makeHarness()
+	local node = factory()
+	node.init(node, h.context)
+	pressStart(h)
+	h.numbers.powerIndex.value = raw
+	h.booleans.radiatorsStowed.value = false
+	node.advance(node, 1 / 60)
+	return h.numbers.outputMW.value
+end
+check(
+	"index 0 and label 25 produce the same output",
+	math.abs(outputFor(0) - outputFor(25)) < 1,
+	string.format("0 -> %.1f, 25 -> %.1f", outputFor(0), outputFor(25))
+)
+check(
+	"index 3 and label 100 produce the same output",
+	math.abs(outputFor(3) - outputFor(100)) < 1,
+	string.format("3 -> %.1f, 100 -> %.1f", outputFor(3), outputFor(100))
+)
+check(
+	"label 50 is not silently treated as 100%",
+	outputFor(50) < outputFor(100) * 0.7,
+	string.format("50 -> %.1f, 100 -> %.1f", outputFor(50), outputFor(100))
 )
 
 print("")
