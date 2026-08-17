@@ -5,8 +5,14 @@ no deadline, and you want to understand the game before you rebuild it in
 Rive. This folder is that project.
 
 The rest of the repo was generated in earlier conversations you have not
-read yet. You can ignore it until stage 6. You do not need the HTML file,
-the mechanics review, or the 600-line Rive script to start.
+read yet. You can ignore it until stage 6. You do not need the HTML file
+or the 600-line Rive script to start.
+
+Two files landed from a previous pull request while this course was being
+written: `SCHEDULE.md` (a three-week calendar) and `CODE_WALKTHROUGH.md`
+(the Rive script line by line). They are optional later reading. Do not
+start there — they assume you are rewriting the 600-line file, which is
+the opposite of these stages.
 
 ---
 

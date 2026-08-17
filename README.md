@@ -21,6 +21,8 @@ It is not the game you are building.
 | `learn/0-hello.luau` … `learn/5-the-game.luau` | The stages. Each file runs on its own. |
 | `learn/6-rive.md` | How the terminal game maps onto `rive/reactor_sim.luau`. |
 | `LEARNING_REVIEW.md` | Design review of the game, and how it plays as a Rive project. |
+| `SCHEDULE.md` | Optional later: a three-week calendar. The `learn/` stages are the actual course. |
+| `CODE_WALKTHROUGH.md` | Optional later: the Rive script line by line. Read this after stage 6, not instead of `learn/`. |
 | `scram-stellar-reactor.html` | The original single-file HTML prototype. A different game (cooling + shields). |
 | `MECHANICS_REVIEW.md` | Design and balance review of that HTML prototype, with measured findings. |
 | `RIVE_PROTOTYPE_PLAN.md` | Build plan for the Rive game, written for a non-programmer. |

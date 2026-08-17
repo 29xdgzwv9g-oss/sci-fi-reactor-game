@@ -36,8 +36,10 @@
 --   back, and every setting you own gets hotter for the rest of the run.
 --
 --   Near the end of the shift, radiators you will never need again stop being worth
---   protecting. Burning them for a last few seconds of full output is the right call,
---   and it is the best way to take the top score.
+--   protecting, so if a field lands in the closing seconds you can just eat it and keep
+--   earning. Measured, that is worth well under a percent on average, because it only
+--   pays when the timing happens to line up -- treat it as a flourish for a player who
+--   spots it, not as something the game leans on.
 -- ===========================================================================
 --
 -- WHAT THIS SCRIPT DOES NOT DO
@@ -518,13 +520,19 @@ function init(self: Reactor, context: Context): boolean
 	-- exists, wait for it — that is how the menu and results screens work.
 	if start then
 		self.temp = self.tempStart
+		self.tempDrift = 0
 		self.timeLeft = self.runSeconds
 		self.capacity = 1
 		self.deployment = 1
+		self.shedding = 0
+		self.output = 0
+		self.score = 0
+		self.damage = 0
+		self.waveTimer = self.firstWaveSeconds
+		self.warned = false
 		publish(self)
 	else
 		startRun(self)
-		publish(self)
 	end
 	return true
 end

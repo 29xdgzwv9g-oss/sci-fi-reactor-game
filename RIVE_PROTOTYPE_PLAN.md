@@ -192,9 +192,11 @@ Fold too early and you throw away good earning time. Fold too late, or fold whil
 running hot, and the core cooks with nowhere to put the heat. Don't fold at all and you
 keep every watt, but the debris shreds panel area you never get back.
 
-And near the end of the shift, panels you'll never need again stop being worth
-protecting — so you leave them out and take the hit. It's situational rather than a big
-win, but it's a lovely last beat for a high-score run.
+And near the end of the shift, panels you'll never need again stop being worth protecting,
+so if a field lands in the closing seconds you can eat it and keep earning. Measured, that
+is worth well under a percent on average, because it only pays when the timing lines up —
+so treat it as a flourish for a player who spots it rather than something the game leans
+on.
 
 ### How it measures up
 
